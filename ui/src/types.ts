@@ -76,6 +76,7 @@ export interface QuickCmd {
   command: string
   note: string | null
   category: string | null
+  project: string | null
   tags: string[]
 }
 
@@ -84,6 +85,7 @@ export interface QuickCmdPayload {
   command: string
   note?: string | null
   category?: string | null
+  project?: string | null
   tags?: string[]
 }
 

@@ -13,8 +13,8 @@ import { useContextMenu } from './contextMenu'
 import type { ContextMenuItem } from './contextMenu'
 import { useToast } from './lib/toast'
 import { copyText } from './utils'
-import { setNotesTarget, setSearchTarget, setTodosTarget } from './searchTarget'
-import type { NotesTarget, TodosTarget } from './searchTarget'
+import { setCommandsTarget, setNotesTarget, setSearchTarget, setTodosTarget } from './searchTarget'
+import type { CommandsTarget, NotesTarget, TodosTarget } from './searchTarget'
 import { scheme, toggleScheme } from './theme'
 import { toolsCollapsed } from './collapse'
 import type { SearchType } from './types'
@@ -64,7 +64,11 @@ function takeReloadTab(): TabKey {
 
 function keepSessionAlive(): void {
   if (authState.value !== 'ok') return
-  fetch('/actuator/health', { credentials: 'same-origin' }).catch(() => {})
+  // 走需要登录的接口，才会刷新 Halo 的会话有效期
+  fetch('/apis/api.workspace.halo.run/v1alpha1/projects?size=1', {
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' }
+  }).catch(() => {})
 }
 
 interface ShortcutConfig {
@@ -407,6 +411,12 @@ function onOpenTodos(target: TodosTarget): void {
   viewKey.value += 1
 }
 
+function onOpenCommands(target: CommandsTarget): void {
+  setCommandsTarget(target)
+  tab.value = 'commands'
+  viewKey.value += 1
+}
+
 function onHomeOpenProjects(title?: string): void {
   if (title) setSearchTarget(title)
   tab.value = 'projects'
@@ -601,6 +611,7 @@ function toggleSidebar(): void {
           @unauthorized="onUnauthorized"
           @open-notes="onOpenNotes"
           @open-todos="onOpenTodos"
+          @open-commands="onOpenCommands"
         />
         <CommandsView
           v-else-if="tab === 'commands'"

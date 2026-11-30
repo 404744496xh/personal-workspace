@@ -9,6 +9,7 @@ import Button from './ui/Button.vue'
 import Input from './ui/Input.vue'
 import Select from './ui/Select.vue'
 import Textarea from './ui/Textarea.vue'
+import ModuleCombobox from './ModuleCombobox.vue'
 
 const props = defineProps<{
   todo: Todo | null
@@ -106,7 +107,7 @@ function submit(): void {
     priority: priority.value,
     project: project.value || null,
     module: module.value || null,
-    reporter: reporter.value.trim() || null,
+    reporter: reporter.value.trim(),
     dueDate: dueDate.value || null,
     completed: completed.value,
     recurrence: recurrence.value,
@@ -170,16 +171,13 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           </label>
           <label class="ws-field flex min-w-0 flex-col gap-1.5">
             <span class="text-[12px] font-medium text-[#6e6e73] dark:text-[#98989d]">模块</span>
-            <Input
-              v-model.trim="module"
+            <ModuleCombobox
+              v-model="module"
+              :options="moduleOptions"
               :disabled="!project"
-              maxlength="32"
-              list="ws-module-options"
+              aria-label="模块"
               placeholder="未分模块，可直接输入新模块"
             />
-            <datalist id="ws-module-options">
-              <option v-for="item in moduleOptions" :key="item" :value="item"></option>
-            </datalist>
           </label>
         </div>
         <p class="ws-hint -mt-1 text-[12px] text-[#6e6e73] dark:text-[#98989d]">

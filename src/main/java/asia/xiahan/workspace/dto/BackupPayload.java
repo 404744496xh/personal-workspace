@@ -60,6 +60,7 @@ public record BackupPayload(
         @NotBlank @Size(max = 5000) String command,
         @Size(max = 2000) String note,
         @Size(max = 32) String category,
+        @Size(max = 64) String project,
         @Size(max = 10) List<@NotBlank @Size(max = 32) String> tags
     ) {
     }

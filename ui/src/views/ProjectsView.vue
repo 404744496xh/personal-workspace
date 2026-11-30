@@ -15,7 +15,7 @@ import { PROJECT_STATUSES, projectStatusMeta, projectStatusOf } from '../project
 import type { ProjectStatus } from '../projectStatus'
 import { copyText, messageOf, safeHref } from '../utils'
 import { takeSearchTarget } from '../searchTarget'
-import type { NotesTarget, TodosTarget } from '../searchTarget'
+import type { CommandsTarget, NotesTarget, TodosTarget } from '../searchTarget'
 import { useToast } from '../lib/toast'
 import Button from '../components/ui/Button.vue'
 import Input from '../components/ui/Input.vue'
@@ -44,6 +44,7 @@ const emit = defineEmits<{
   unauthorized: []
   openNotes: [target: NotesTarget]
   openTodos: [target: TodosTarget]
+  openCommands: [target: CommandsTarget]
 }>()
 
 const projects = ref<Project[]>(cachedProjects ?? [])
@@ -234,6 +235,10 @@ function openProjectTodos(project: Project): void {
   emit('openTodos', { project: project.name })
 }
 
+function openProjectCommands(project: Project): void {
+  emit('openCommands', { project: project.name })
+}
+
 function openProjectMenu(event: MouseEvent, project: Project): void {
   openContextMenu(event, [
     {
@@ -243,6 +248,7 @@ function openProjectMenu(event: MouseEvent, project: Project): void {
       onSelect: () => void openProjectNotes(project)
     },
     { label: '查看待办', icon: 'checklist', onSelect: () => openProjectTodos(project) },
+    { label: '查看关联命令', icon: 'code', onSelect: () => openProjectCommands(project) },
     { label: '编辑', icon: 'edit', onSelect: () => openEdit(project) },
     { divider: true, label: '' },
     {
@@ -475,6 +481,19 @@ onMounted(() => {
               <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <rect x="2.5" y="2.5" width="11" height="11" rx="2.5" stroke="currentColor" stroke-width="1.4" />
                 <path d="M5.5 8.2l1.8 1.8 3.2-3.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              :aria-label="`查看 ${project.title} 的命令`"
+              title="查看关联命令"
+              @click.stop="openProjectCommands(project)"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4" />
+                <path d="M5 6.5L7 8L5 9.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M8.5 9.5H11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
               </svg>
             </Button>
             <Button

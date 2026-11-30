@@ -48,6 +48,9 @@ public class WorkspaceQuickCmd extends AbstractExtension {
         @Schema(description = "Category such as Linux, PostgreSQL, Git, Odoo, Django", maxLength = 32)
         private String category;
 
+        @Schema(description = "Optional related project name", maxLength = 64)
+        private String project;
+
         @Schema(description = "Tags, de-duplicated by the server")
         private List<String> tags = new ArrayList<>();
 
@@ -89,6 +92,14 @@ public class WorkspaceQuickCmd extends AbstractExtension {
 
         public void setCategory(String category) {
             this.category = category;
+        }
+
+        public String getProject() {
+            return project;
+        }
+
+        public void setProject(String project) {
+            this.project = project;
         }
 
         public List<String> getTags() {

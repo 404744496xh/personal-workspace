@@ -9,6 +9,7 @@ public record QuickCmdView(
     String command,
     String note,
     String category,
+    String project,
     List<String> tags
 ) {
 
@@ -20,6 +21,7 @@ public record QuickCmdView(
             spec.getCommand(),
             spec.getNote(),
             spec.getCategory(),
+            spec.getProject(),
             spec.getTags() == null ? List.of() : List.copyOf(spec.getTags())
         );
     }

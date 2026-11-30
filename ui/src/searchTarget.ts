@@ -55,3 +55,19 @@ export function takeTodosTarget(): TodosTarget | null {
   pendingTodos = null
   return value
 }
+
+export interface CommandsTarget {
+  project: string
+}
+
+let pendingCommands: CommandsTarget | null = null
+
+export function setCommandsTarget(value: CommandsTarget): void {
+  pendingCommands = value
+}
+
+export function takeCommandsTarget(): CommandsTarget | null {
+  const value = pendingCommands
+  pendingCommands = null
+  return value
+}

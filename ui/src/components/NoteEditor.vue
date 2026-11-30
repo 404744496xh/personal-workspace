@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type Vditor from 'vditor'
 import 'vditor/dist/index.css'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { Note, NotePayload, NoteTemplate, Project, Todo } from '../types'
 import { copyText, messageOf } from '../utils'
 import { uploadImage } from '../api'
@@ -55,6 +55,12 @@ const selectedTodos = ref<Set<string>>(
 const editorEl = ref<HTMLDivElement>()
 const hostEl = ref<HTMLDivElement>()
 const vditor = shallowRef<Vditor>()
+const findOpen = ref(false)
+const findText = ref('')
+const replaceText = ref('')
+const findIndex = ref(0)
+const findTotal = ref(0)
+const findInput = ref<HTMLInputElement | null>(null)
 const propsOpen = ref(false)
 const confirmDiscard = ref(false)
 const localError = ref('')
@@ -315,6 +321,238 @@ function useTemplate(template: string): void {
   vditor.value?.focus()
   scheduleInlineHtml()
   scheduleOutline()
+}
+
+interface FindNode {
+  node: Text
+  start: number
+  end: number
+}
+
+interface FindMatch {
+  start: number
+  end: number
+}
+
+interface HighlightRegistryLike {
+  set(name: string, value: unknown): void
+  delete(name: string): void
+}
+
+interface HighlightCtor {
+  new (...ranges: Range[]): unknown
+}
+
+const FIND_ALL = 'ws-note-find-all'
+const FIND_CURRENT = 'ws-note-find-current'
+let findNodes: FindNode[] = []
+let findMatches: FindMatch[] = []
+let findTimer: number | undefined
+
+const findCountLabel = computed(() => {
+  if (!findText.value) return ''
+  if (!findTotal.value) return '无匹配'
+  return `${findIndex.value + 1}/${findTotal.value}`
+})
+
+function highlightRegistry(): HighlightRegistryLike | null {
+  return (window.CSS as unknown as { highlights?: HighlightRegistryLike })?.highlights ?? null
+}
+
+function highlightCtor(): HighlightCtor | null {
+  return (window as unknown as { Highlight?: HighlightCtor }).Highlight ?? null
+}
+
+function clearFindHighlights(): void {
+  const registry = highlightRegistry()
+  registry?.delete(FIND_ALL)
+  registry?.delete(FIND_CURRENT)
+}
+
+function findRange(match: FindMatch): Range | null {
+  const start = pointAt(match.start)
+  const end = pointAt(match.end)
+  if (!start || !end) return null
+  const range = document.createRange()
+  range.setStart(start.node, start.offset)
+  range.setEnd(end.node, end.offset)
+  return range
+}
+
+function pointAt(offset: number): { node: Text; offset: number } | null {
+  for (const item of findNodes) {
+    if (offset < item.end || offset === item.end) {
+      return { node: item.node, offset: Math.min(Math.max(offset - item.start, 0), item.end - item.start) }
+    }
+  }
+  return null
+}
+
+function scrollMatchIntoView(range: Range): void {
+  const scroller = editorReset()
+  if (!scroller) return
+  const rect = range.getBoundingClientRect()
+  if (!rect.width && !rect.height) return
+  const box = scroller.getBoundingClientRect()
+  if (rect.top < box.top + 24 || rect.bottom > box.bottom - 24) {
+    scroller.scrollTo({
+      top: scroller.scrollTop + rect.top - box.top - box.height / 3,
+      behavior: 'smooth'
+    })
+  }
+}
+
+function paintFind(scroll: boolean): void {
+  clearFindHighlights()
+  const current = findMatches[findIndex.value]
+  if (!current) return
+  const range = findRange(current)
+  if (!range) return
+  const registry = highlightRegistry()
+  const Ctor = highlightCtor()
+  if (registry && Ctor) {
+    const ranges = findMatches
+      .map((match) => findRange(match))
+      .filter((item): item is Range => item !== null)
+    if (ranges.length) registry.set(FIND_ALL, new Ctor(...ranges))
+    registry.set(FIND_CURRENT, new Ctor(range))
+  } else {
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+  }
+  if (scroll) scrollMatchIntoView(range)
+}
+
+function rebuildFind(keepIndex = true, scroll = false): void {
+  findNodes = []
+  findMatches = []
+  const needle = findText.value
+  const root = editorReset()
+  if (!root || !needle) {
+    findTotal.value = 0
+    findIndex.value = 0
+    clearFindHighlights()
+    return
+  }
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement
+      if (!parent || !node.nodeValue) return NodeFilter.FILTER_REJECT
+      // 预览节点是同一段内容的二次渲染，参与查找会导致重复命中
+      if (parent.closest('.vditor-ir__preview')) return NodeFilter.FILTER_REJECT
+      return NodeFilter.FILTER_ACCEPT
+    }
+  })
+  let text = ''
+  let offset = 0
+  let node = walker.nextNode()
+  while (node) {
+    const value = node.nodeValue ?? ''
+    if (value) {
+      findNodes.push({ node: node as Text, start: offset, end: offset + value.length })
+      text += value
+      offset += value.length
+    }
+    node = walker.nextNode()
+  }
+  const haystack = text.toLowerCase()
+  const lower = needle.toLowerCase()
+  let from = 0
+  while (from <= haystack.length) {
+    const at = haystack.indexOf(lower, from)
+    if (at < 0) break
+    findMatches.push({ start: at, end: at + lower.length })
+    from = at + Math.max(1, lower.length)
+  }
+  findTotal.value = findMatches.length
+  if (!keepIndex || findIndex.value >= findMatches.length) findIndex.value = 0
+  paintFind(scroll)
+}
+
+function scheduleFindRefresh(keepIndex = true): void {
+  window.clearTimeout(findTimer)
+  findTimer = window.setTimeout(() => rebuildFind(keepIndex), 80)
+}
+
+function openFind(): void {
+  if (!ready.value) return
+  const selected = vditor.value?.getSelection()?.trim() ?? ''
+  if (selected && !selected.includes('\n')) findText.value = selected
+  findOpen.value = true
+  void nextTick(() => {
+    rebuildFind(false, true)
+    findInput.value?.focus()
+    findInput.value?.select()
+  })
+}
+
+function closeFind(): void {
+  findOpen.value = false
+  window.clearTimeout(findTimer)
+  clearFindHighlights()
+  vditor.value?.focus()
+}
+
+function toggleFind(): void {
+  if (findOpen.value) closeFind()
+  else openFind()
+}
+
+function stepFind(delta: number): void {
+  if (!findTotal.value) rebuildFind()
+  if (!findTotal.value) return
+  findIndex.value = (findIndex.value + delta + findTotal.value) % findTotal.value
+  paintFind(true)
+}
+
+function findNext(): void {
+  stepFind(1)
+}
+
+function findPrev(): void {
+  stepFind(-1)
+}
+
+function replaceCurrent(): void {
+  rebuildFind(true)
+  const match = findMatches[findIndex.value]
+  const range = match ? findRange(match) : null
+  const editor = vditor.value
+  if (!range || !editor) return
+  editor.focus()
+  const selection = window.getSelection()
+  selection?.removeAllRanges()
+  selection?.addRange(range)
+  document.execCommand('insertText', false, replaceText.value)
+  window.setTimeout(() => {
+    rebuildFind(true, true)
+    findInput.value?.focus()
+  }, 60)
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function replaceAll(): void {
+  const editor = vditor.value
+  if (!editor || !findText.value) return
+  const pattern = new RegExp(escapeRegExp(findText.value), 'gi')
+  const source = editor.getValue()
+  const total = source.match(pattern)?.length ?? 0
+  if (!total) {
+    rebuildFind()
+    return
+  }
+  const next = source.replace(pattern, () => replaceText.value)
+  content.value = next
+  editor.setValue(next)
+  scheduleInlineHtml()
+  scheduleOutline()
+  findIndex.value = 0
+  window.setTimeout(() => rebuildFind(false, true), 60)
+  editor.tip(`已全部替换 ${total} 处`)
 }
 
 function runToolbarAction(name: string): void {
@@ -908,6 +1146,21 @@ function applyProps(value: { project: string; module: string; todos: string[] })
 }
 
 function onWindowKeydown(event: KeyboardEvent): void {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+    event.preventDefault()
+    if (findOpen.value) {
+      findInput.value?.focus()
+      findInput.value?.select()
+    } else {
+      openFind()
+    }
+    return
+  }
+  if (event.key === 'Escape' && findOpen.value) {
+    event.preventDefault()
+    closeFind()
+    return
+  }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
     event.preventDefault()
     submit()
@@ -1011,6 +1264,14 @@ watch(outlineHidden, (hidden) => {
   applyOutline()
 })
 
+watch(findText, () => {
+  if (!findOpen.value) return
+  findIndex.value = 0
+  scheduleFindRefresh(false)
+})
+watch(content, () => {
+  if (findOpen.value) scheduleFindRefresh(true)
+})
 watch([title, content, project, module, selectedTodos], scheduleAutoSave, { deep: true })
 watch(ready, (value) => {
   if (value) scheduleAutoSave()
@@ -1022,6 +1283,8 @@ onBeforeUnmount(() => {
   window.clearTimeout(flyoutTimer)
   window.clearTimeout(inlineHtmlTimer)
   window.clearTimeout(gutterTimer)
+  window.clearTimeout(findTimer)
+  clearFindHighlights()
   window.removeEventListener('keydown', onWindowKeydown, true)
   editorEl.value?.removeEventListener('paste', onEditorPaste, true)
   editorEl.value?.removeEventListener('contextmenu', onEditorContextMenu)
@@ -1115,6 +1378,20 @@ onBeforeUnmount(() => {
         <Button
           variant="ghost"
           size="sm"
+          class="ws-note-find"
+          :disabled="!ready"
+          title="查找替换 (Ctrl+F)"
+          @click="toggleFind"
+        >
+          <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.2" stroke="currentColor" stroke-width="1.4" />
+            <path d="M10.2 10.2L13.5 13.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+          </svg>
+          查找
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
           class="ws-note-summary"
           :disabled="summaryBusy || !content.trim()"
           @click="emit('summary', { title: title.trim(), content })"
@@ -1172,6 +1449,89 @@ onBeforeUnmount(() => {
       @mouseleave="scheduleGutterHide"
     >
       <div ref="editorEl" class="h-full"></div>
+
+      <div
+        v-if="findOpen"
+        class="ws-find-replace absolute right-3 top-3 z-30 w-[340px] max-w-[calc(100%-1.5rem)] rounded-[14px] border border-black/[0.08] bg-white/95 p-2 shadow-[0_10px_30px_rgba(0,0,0,0.16)] backdrop-blur-xl dark:border-white/[0.12] dark:bg-[#1c1c1e]/95"
+        role="search"
+        aria-label="查找替换"
+        @mousemove.stop
+      >
+        <div class="flex items-center gap-1">
+          <input
+            ref="findInput"
+            v-model="findText"
+            class="ws-find-input h-8 min-w-0 flex-1 rounded-lg bg-black/[0.05] px-2.5 text-[12px] text-[#1d1d1f] outline-none placeholder:text-black/30 focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/25 dark:bg-white/[0.08] dark:text-[#f5f5f7] dark:placeholder:text-white/30"
+            type="text"
+            placeholder="查找"
+            aria-label="查找内容"
+            autocomplete="off"
+            @keydown.enter.exact.prevent="findNext"
+            @keydown.shift.enter.exact.prevent="findPrev"
+            @keydown.esc.prevent="closeFind"
+          />
+          <span class="ws-find-count w-12 shrink-0 text-center text-[11px] tabular-nums text-[#8e8e93] dark:text-[#98989d]">{{ findCountLabel }}</span>
+          <button
+            type="button"
+            class="ws-find-prev inline-flex h-8 w-7 shrink-0 items-center justify-center rounded-lg text-[#6e6e73] transition-colors hover:bg-black/[0.06] disabled:opacity-35 dark:text-[#98989d] dark:hover:bg-white/[0.08]"
+            :disabled="!findTotal"
+            title="上一个 (Shift+Enter)"
+            aria-label="上一个匹配"
+            @click="findPrev"
+          >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 10l4-4 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="ws-find-next inline-flex h-8 w-7 shrink-0 items-center justify-center rounded-lg text-[#6e6e73] transition-colors hover:bg-black/[0.06] disabled:opacity-35 dark:text-[#98989d] dark:hover:bg-white/[0.08]"
+            :disabled="!findTotal"
+            title="下一个 (Enter)"
+            aria-label="下一个匹配"
+            @click="findNext"
+          >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="ws-find-close inline-flex h-8 w-7 shrink-0 items-center justify-center rounded-lg text-[#8e8e93] transition-colors hover:bg-black/[0.06] hover:text-[#1d1d1f] dark:hover:bg-white/[0.08] dark:hover:text-[#f5f5f7]"
+            title="关闭 (Esc)"
+            aria-label="关闭查找替换"
+            @click="closeFind"
+          >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+        <div class="mt-1.5 flex items-center gap-1.5">
+          <input
+            v-model="replaceText"
+            class="ws-replace-input h-8 min-w-0 flex-1 rounded-lg bg-black/[0.05] px-2.5 text-[12px] text-[#1d1d1f] outline-none placeholder:text-black/30 focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/25 dark:bg-white/[0.08] dark:text-[#f5f5f7] dark:placeholder:text-white/30"
+            type="text"
+            placeholder="替换为"
+            aria-label="替换内容"
+            autocomplete="off"
+            @keydown.enter.prevent="replaceCurrent"
+            @keydown.esc.prevent="closeFind"
+          />
+          <button
+            type="button"
+            class="ws-find-replace-one inline-flex h-8 shrink-0 items-center rounded-lg px-2 text-[12px] font-medium text-[#007AFF] transition-colors hover:bg-[#007AFF]/[0.08] disabled:opacity-35 dark:text-[#64B5FF] dark:hover:bg-[#0A84FF]/[0.14]"
+            :disabled="!findTotal"
+            @click="replaceCurrent"
+          >替换</button>
+          <button
+            type="button"
+            class="ws-find-replace-all inline-flex h-8 shrink-0 items-center rounded-lg px-2 text-[12px] font-medium text-[#007AFF] transition-colors hover:bg-[#007AFF]/[0.08] disabled:opacity-35 dark:text-[#64B5FF] dark:hover:bg-[#0A84FF]/[0.14]"
+            :disabled="!findTotal"
+            @click="replaceAll"
+          >全部替换</button>
+        </div>
+      </div>
 
       <div
         v-if="gutterBlock"

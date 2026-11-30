@@ -453,22 +453,33 @@ public class WorkspaceDataAccess {
     }
 
     public Mono<WorkspaceQuickCmd> createCommand(String owner, QuickCmdUpsertRequest request) {
-        var command = new WorkspaceQuickCmd();
-        command.setMetadata(newMetadata());
-        var spec = new WorkspaceQuickCmd.Spec();
-        spec.setOwner(owner);
-        applyCommand(spec, request);
-        command.setSpec(spec);
-        return client.create(command);
+        return lookupProject(owner, request.project())
+            .map(Optional::of)
+            .defaultIfEmpty(Optional.empty())
+            .flatMap(project -> {
+                var command = new WorkspaceQuickCmd();
+                command.setMetadata(newMetadata());
+                var spec = new WorkspaceQuickCmd.Spec();
+                spec.setOwner(owner);
+                applyCommand(spec, request);
+                spec.setProject(project.map(found -> found.getMetadata().getName()).orElse(null));
+                command.setSpec(spec);
+                return client.create(command);
+            });
     }
 
     public Mono<WorkspaceQuickCmd> updateCommand(String owner, String name,
         QuickCmdUpsertRequest request) {
         return getCommand(owner, name)
-            .flatMap(command -> {
-                applyCommand(command.getSpec(), request);
-                return client.update(command);
-            })
+            .flatMap(command -> lookupProject(owner, request.project())
+                .map(Optional::of)
+                .defaultIfEmpty(Optional.empty())
+                .flatMap(project -> {
+                    applyCommand(command.getSpec(), request);
+                    command.getSpec().setProject(
+                        project.map(found -> found.getMetadata().getName()).orElse(null));
+                    return client.update(command);
+                }))
             .onErrorMap(OptimisticLockingFailureException.class, error -> ApiException.conflict());
     }
 
@@ -708,6 +719,7 @@ public class WorkspaceDataAccess {
             command.getSpec().getCommand(),
             command.getSpec().getNote(),
             command.getSpec().getCategory(),
+            command.getSpec().getProject(),
             nullSafe(command.getSpec().getTags()));
     }
 
@@ -815,6 +827,8 @@ public class WorkspaceDataAccess {
             spec.setCommand(source.command());
             spec.setNote(trimToNull(source.note()));
             spec.setCategory(trimToNull(source.category()));
+            var commandProjectName = trimToNull(source.project());
+            spec.setProject(commandProjectName == null ? null : projectNames.get(commandProjectName));
             spec.setTags(normalizeTags(source.tags()));
             command.setSpec(spec);
             commands.add(command);
@@ -1090,6 +1104,7 @@ public class WorkspaceDataAccess {
         spec.setCommand(request.command());
         spec.setNote(trimToNull(request.note()));
         spec.setCategory(trimToNull(request.category()));
+        spec.setProject(normalizeProject(request.project()));
         spec.setTags(normalizeTags(request.tags()));
     }
 

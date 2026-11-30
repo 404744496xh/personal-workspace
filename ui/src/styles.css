@@ -228,6 +228,26 @@ body.ws-todo-dragging .ws-todo-drag-source {
   background: transparent;
 }
 
+/* 查找替换：全部命中与当前命中分层高亮 */
+#workspace-app ::highlight(ws-note-find-all) {
+  background-color: rgba(255, 204, 0, 0.32);
+  color: inherit;
+}
+
+#workspace-app ::highlight(ws-note-find-current) {
+  background-color: rgba(255, 149, 0, 0.55);
+  color: inherit;
+}
+
+#workspace-app[data-ws-theme="dark"] ::highlight(ws-note-find-all) {
+  background-color: rgba(255, 214, 10, 0.28);
+}
+
+#workspace-app[data-ws-theme="dark"] ::highlight(ws-note-find-current) {
+  background-color: rgba(255, 159, 10, 0.68);
+  color: #1d1d1f;
+}
+
 /* 大纲：展开时是一张和写作台一致的白底悬浮卡片（默认收起成右侧轨道） */
 #workspace-app .ws-note-editor .vditor-outline {
   width: var(--ws-outline-width);

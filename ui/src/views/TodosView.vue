@@ -24,6 +24,7 @@ import { addDays, copyText, formatDate, formatDateTime, messageOf, priorityLabel
 import { takeSearchTarget, takeTodosTarget } from '../searchTarget'
 import type { DueFilter, NotesTarget } from '../searchTarget'
 import { isUrgent } from '../urgency'
+import { recurrenceLabel } from '../recurrence'
 import TodoForm from '../components/TodoForm.vue'
 import QuickAddTodo from '../components/QuickAddTodo.vue'
 import TodoRow from '../components/TodoRow.vue'
@@ -327,15 +328,32 @@ const hiddenTodoCount = computed(() =>
     : items.value.filter((todo) => todo.project && hiddenProjectNames.value.has(todo.project)).length)
 const dismissedCount = computed(() =>
   status.value === 'ALL' ? items.value.filter((todo) => todo.dismissed).length : 0)
+function todoSearchText(todo: Todo): string {
+  const project = todo.project
+    ? projects.value.find((item) => item.name === todo.project)
+    : undefined
+  return [
+    todo.title,
+    todo.detail,
+    todo.reporter,
+    project?.title,
+    todo.module,
+    priorityLabel(todo.priority),
+    recurrenceLabel(todo.recurrence),
+    todo.dueDate,
+    formatDate(todo.createdAt),
+    formatDate(todo.completedAt)
+  ].filter(Boolean).join(' ').toLowerCase()
+}
 const visibleItems = computed(() => {
-  const needle = keyword.value.trim().toLowerCase()
+  const terms = keyword.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const filtered = items.value.filter((todo) => {
     if (!showFinished.value && todo.project
       && hiddenProjectNames.value.has(todo.project)) return false
     if (!matchesStatus(todo)) return false
-    if (needle) {
-      const haystack = `${todo.title} ${todo.detail ?? ''} ${todo.reporter ?? ''}`.toLowerCase()
-      if (!haystack.includes(needle)) return false
+    if (terms.length) {
+      const haystack = todoSearchText(todo)
+      if (!terms.every((term) => haystack.includes(term))) return false
     }
     if (priority.value && todo.priority !== priority.value) return false
     if (urgentOnly.value && !isUrgent(todo)) return false
@@ -797,15 +815,10 @@ function buildModuleGroups(bucket: Map<string, Todo[]>, preferred: string[],
   includeEmpty: boolean): ModuleGroup[] {
   const result: ModuleGroup[] = []
   const used = new Set<string>()
-  // 当前筛选下有待办的模块按待办排序顺序靠前
+  // 当前筛选下有待办的模块（含未分模块）按待办排序顺序靠前
   for (const [name, todos] of bucket) {
-    if (name === '') continue
     result.push({ key: name, label: name, todos })
     used.add(name)
-  }
-  const unassigned = bucket.get('')
-  if (unassigned) {
-    result.push({ key: '', label: '', todos: unassigned })
   }
   if (includeEmpty) {
     for (const name of preferred) {
@@ -2299,7 +2312,7 @@ onUnmounted(() => {
           v-model="keyword"
           class="ws-search pl-10 pr-11"
           type="search"
-          placeholder="搜索待办"
+          placeholder="搜索标题、详情、姓名、项目…"
           aria-label="搜索待办"
         />
         <div ref="viewMenuRef" class="absolute right-1 top-1/2 z-40 -translate-y-1/2">
@@ -2818,7 +2831,7 @@ onUnmounted(() => {
       v-if="toolsCollapsed"
       v-model="keyword"
       :active="hasNonKeywordFilters"
-      placeholder="搜索标题、详情或姓名"
+      placeholder="搜索标题、详情、姓名、项目…"
       search-label="搜索待办"
       class="ws-todos-tools-collapsed"
       @expand="toolsCollapsed = false"

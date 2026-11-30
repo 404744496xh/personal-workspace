@@ -152,7 +152,7 @@ function submit(): void {
     title: titleValue,
     modules: [...modules.value],
     status: status.value,
-    note: note.value.trim() || null,
+    note: note.value.trim(),
     links,
     tags: props.project?.tags ?? []
   }

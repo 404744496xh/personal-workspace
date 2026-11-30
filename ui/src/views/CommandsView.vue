@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   ApiError,
   createCommand,
   deleteCommand,
   listCommands,
+  listProjects,
   updateCommand
 } from '../api'
-import type { QuickCmd, QuickCmdPayload } from '../types'
+import type { Project, QuickCmd, QuickCmdPayload } from '../types'
 import { copyText, messageOf } from '../utils'
-import { takeSearchTarget } from '../searchTarget'
+import { takeCommandsTarget, takeSearchTarget } from '../searchTarget'
 import { useToast } from '../lib/toast'
 import Button from '../components/ui/Button.vue'
 import Input from '../components/ui/Input.vue'
@@ -24,12 +25,16 @@ import { toolsCollapsed } from '../collapse'
 import { readCache, writeCache } from '../cache'
 
 const cachedCommands = readCache<QuickCmd[]>('commands')
+const cachedProjects = readCache<Project[]>('projects')
 
 const emit = defineEmits<{ unauthorized: [] }>()
 
 const commands = ref<QuickCmd[]>(cachedCommands ?? [])
+const projects = ref<Project[]>(cachedProjects ?? [])
 const keyword = ref(takeSearchTarget())
 const categoryFilter = ref('')
+const commandsTarget = takeCommandsTarget()
+const projectFilter = ref(commandsTarget?.project ?? '')
 const loading = ref(!cachedCommands)
 const error = ref('')
 
@@ -40,9 +45,26 @@ const pendingDelete = ref<QuickCmd | null>(null)
 const { toast, show } = useToast()
 const { menu: contextMenu, open: openContextMenu } = useContextMenu()
 
+const projectNames = computed(() => new Set(projects.value.map((project) => project.name)))
+
+function commandProjectOf(command: QuickCmd): string | null {
+  return command.project && projectNames.value.has(command.project) ? command.project : null
+}
+
+const scopeCommands = computed(() => {
+  const selected = projectFilter.value
+  return commands.value.filter((command) => {
+    const project = commandProjectOf(command)
+    return selected ? project === selected : project === null
+  })
+})
+
+const hiddenProjectCommands = computed(() =>
+  commands.value.filter((command) => commandProjectOf(command) !== null).length)
+
 const categories = computed(() => {
   const values = new Set<string>()
-  for (const command of commands.value) {
+  for (const command of scopeCommands.value) {
     if (command.category) values.add(command.category)
   }
   return [...values].sort((left, right) => left.localeCompare(right, 'zh-CN'))
@@ -50,12 +72,34 @@ const categories = computed(() => {
 
 const filteredCommands = computed(() => {
   const needle = keyword.value.trim().toLowerCase()
-  return commands.value.filter((command) => {
+  return scopeCommands.value.filter((command) => {
     if (categoryFilter.value && command.category !== categoryFilter.value) return false
     if (!needle) return true
     return [command.title, command.command, command.note ?? '', command.category ?? '']
       .some((value) => value.toLowerCase().includes(needle))
   })
+})
+
+const emptyState = computed(() => {
+  if (!commands.value.length) {
+    return { title: '还没有命令', hint: '把常用命令存起来，需要时一键复制', create: true }
+  }
+  if (keyword.value.trim() || categoryFilter.value) {
+    return { title: '没有匹配的命令', hint: '换个关键词或分类试试', create: false }
+  }
+  if (projectFilter.value) {
+    return { title: '该项目还没有命令', hint: '新建命令时关联到该项目即可在这里看到', create: false }
+  }
+  if (hiddenProjectCommands.value) {
+    return { title: '未关联项目的命令为空', hint: '选择项目查看对应命令，或新建通用命令', create: false }
+  }
+  return { title: '没有匹配的命令', hint: '换个关键词或分类试试', create: false }
+})
+
+watch(projects, () => {
+  if (projectFilter.value && !projectNames.value.has(projectFilter.value)) {
+    projectFilter.value = ''
+  }
 })
 
 function handleError(err: unknown): void {
@@ -70,7 +114,12 @@ async function load(options: { silent?: boolean } = {}): Promise<void> {
   if (!options.silent) loading.value = true
   error.value = ''
   try {
-    commands.value = await listCommands()
+    const [commandList, projectList] = await Promise.all([
+      listCommands(),
+      listProjects()
+    ])
+    commands.value = commandList
+    projects.value = projectList
     writeCache('commands', commands.value)
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
@@ -194,7 +243,7 @@ onMounted(() => {
     <ToolsToggle
       v-if="toolsCollapsed"
       v-model="keyword"
-      :active="categoryFilter !== ''"
+      :active="categoryFilter !== '' || projectFilter !== ''"
       placeholder="搜索命令、备注或分类"
       search-label="搜索命令"
       @expand="toolsCollapsed = false"
@@ -216,6 +265,16 @@ onMounted(() => {
       <Select v-if="categories.length" v-model="categoryFilter" class="w-[130px]" aria-label="命令分类">
         <option value="">全部分类</option>
         <option v-for="item in categories" :key="item" :value="item">{{ item }}</option>
+      </Select>
+      <Select
+        v-if="projects.length"
+        v-model="projectFilter"
+        class="w-[150px]"
+        aria-label="关联项目"
+        title="默认只显示未关联项目的命令；选择项目后只显示该项目的命令"
+      >
+        <option value="">未关联项目</option>
+        <option v-for="item in projects" :key="item.name" :value="item.name">{{ item.title }}</option>
       </Select>
       <Button variant="primary" class="ml-auto" @click="openCreate">
         <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -249,12 +308,12 @@ onMounted(() => {
       @contextmenu.prevent.stop="openEmptyMenu($event)"
     >
       <p class="ws-state-title text-[15px] font-semibold">
-        {{ commands.length ? '没有匹配的命令' : '还没有命令' }}
+        {{ emptyState.title }}
       </p>
       <p class="ws-muted text-[13px] text-[#6e6e73] dark:text-[#98989d]">
-        {{ commands.length ? '换个关键词或分类试试' : '把常用命令存起来，需要时一键复制' }}
+        {{ emptyState.hint }}
       </p>
-      <Button v-if="!commands.length" class="mt-2" variant="primary" @click="openCreate">
+      <Button v-if="emptyState.create" class="mt-2" variant="primary" @click="openCreate">
         新建命令
       </Button>
     </section>
@@ -334,6 +393,7 @@ onMounted(() => {
       v-if="formOpen"
       :command="editing"
       :categories="categories"
+      :projects="projects"
       :saving="saving"
       @save="save"
       @close="closeForm"

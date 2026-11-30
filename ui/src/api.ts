@@ -32,13 +32,55 @@ export class ApiError extends Error {
   }
 }
 
+const RETRYABLE_STATUSES = new Set([502, 503, 504, 520, 521, 522, 523, 524])
+const GET_ATTEMPTS = 3
+const GET_TIMEOUT_MS = 20_000
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms))
+}
+
+async function fetchWithRetry(url: string, init: RequestInit): Promise<Response> {
+  const method = (init.method ?? 'GET').toUpperCase()
+  const retryable = method === 'GET'
+  const attempts = retryable ? GET_ATTEMPTS : 1
+  let lastError: unknown = null
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const controller = retryable && !init.signal ? new AbortController() : null
+    const timer = controller
+      ? window.setTimeout(() => controller.abort(), GET_TIMEOUT_MS)
+      : undefined
+    try {
+      const response = await fetch(url, {
+        ...init,
+        signal: init.signal ?? controller?.signal
+      })
+      if (timer !== undefined) window.clearTimeout(timer)
+      if (!retryable || !RETRYABLE_STATUSES.has(response.status) || attempt === attempts - 1) {
+        return response
+      }
+      await response.body?.cancel()
+    } catch (error) {
+      if (timer !== undefined) window.clearTimeout(timer)
+      lastError = error
+      if (!retryable || attempt === attempts - 1) break
+      if (error instanceof DOMException && error.name === 'AbortError') break
+    }
+    await delay(500 * (attempt + 1))
+  }
+  if (lastError instanceof DOMException && lastError.name === 'AbortError') {
+    throw new ApiError(0, 'TIMEOUT', '请求超时，请稍后重试')
+  }
+  throw new ApiError(0, 'NETWORK', '网络连接失败，请检查网络后重试')
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
   if (init.body != null && !(init.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json')
   }
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await fetchWithRetry(`${API_BASE}${path}`, {
     ...init,
     credentials: 'same-origin',
     headers
@@ -47,7 +89,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError(401, 'UNAUTHORIZED', '请先登录')
   }
   if (!response.ok) {
-    let message = '请求失败，请稍后重试'
+    let message = `请求失败（HTTP ${response.status}），请稍后重试`
     let code = `HTTP_${response.status}`
     try {
       const body = await response.json()
@@ -58,12 +100,18 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
         code = body.error.code
       }
     } catch {
-      // Keep the generic message when the response is not JSON.
+      // Keep the status hint when the response is not JSON.
     }
     throw new ApiError(response.status, code, message)
   }
   if (response.status === 204) {
     return undefined as T
+  }
+  if (!(response.headers.get('content-type') ?? '').includes('json')) {
+    if (response.redirected && new URL(response.url).pathname.startsWith('/login')) {
+      throw new ApiError(401, 'UNAUTHORIZED', '请先登录')
+    }
+    throw new ApiError(502, 'BAD_RESPONSE', '服务暂时不可用，请稍后重试')
   }
   return response.json() as Promise<T>
 }
