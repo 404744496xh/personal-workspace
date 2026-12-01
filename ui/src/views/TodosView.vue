@@ -61,6 +61,8 @@ interface FilterState {
   createdTo: string
   completedFrom: string
   completedTo: string
+  dismissedFrom: string
+  dismissedTo: string
   dueFrom: string
   dueTo: string
 }
@@ -102,6 +104,7 @@ const keyword = ref(takeSearchTarget())
 const todosTarget = takeTodosTarget()
 
 const status = ref<StatusFilter>(todosTarget?.todo ? 'ALL' : (todosTarget?.status ?? 'OPEN'))
+const anyStatus = ref(Boolean(todosTarget?.anyStatus))
 const priority = ref<Priority | ''>('')
 const statusModel = computed({
   get: () => status.value,
@@ -193,10 +196,12 @@ const SORT_OPTIONS: { value: SortField; label: string }[] = [
   { value: 'due', label: '截止时间' },
   { value: 'priority', label: '优先级' }
 ]
-const createdFrom = ref('')
-const createdTo = ref('')
-const completedFrom = ref('')
-const completedTo = ref('')
+const createdFrom = ref(todosTarget?.createdOn ?? '')
+const createdTo = ref(todosTarget?.createdOn ?? '')
+const completedFrom = ref(todosTarget?.completedOn ?? '')
+const completedTo = ref(todosTarget?.completedOn ?? '')
+const dismissedFrom = ref(todosTarget?.dismissedOn ?? '')
+const dismissedTo = ref(todosTarget?.dismissedOn ?? '')
 const selecting = ref(false)
 const selected = ref<Set<string>>(new Set())
 const importOpen = ref(false)
@@ -221,14 +226,15 @@ watch(moveProject, () => {
   moveModule.value = ''
 })
 const showFinished = ref(
-  todosTarget?.project
+  todosTarget?.showFinished ?? (todosTarget?.project
     ? (cachedProjects ?? []).some((project) =>
       project.name === todosTarget.project && projectStatusOf(project) === 'ACCEPTED')
-    : false)
+    : false))
 let jumpApplied = showFinished.value || !todosTarget?.project
 let todoJumpApplied = false
 let createApplied = false
-const timeOpen = ref(Boolean(todosTarget?.due))
+const timeOpen = ref(Boolean(todosTarget?.due || todosTarget?.createdOn
+  || todosTarget?.completedOn || todosTarget?.dismissedOn))
 const timeMenuRef = ref<HTMLElement | null>(null)
 const timePanelRef = ref<HTMLElement | null>(null)
 const renaming = ref<{ project: string; from: string; text: string } | null>(null)
@@ -242,12 +248,15 @@ const hasFilters = computed(() =>
   || priority.value !== '' || activeProject.value !== null || projectStatus.value !== ''
   || urgentOnly.value || createdFrom.value !== ''
   || createdTo.value !== '' || completedFrom.value !== '' || completedTo.value !== ''
+  || dismissedFrom.value !== '' || dismissedTo.value !== ''
   || dueFrom.value !== '' || dueTo.value !== '')
 const hasCreatedFilter = computed(() => createdFrom.value !== '' || createdTo.value !== '')
 const hasCompletedFilter = computed(() => completedFrom.value !== '' || completedTo.value !== '')
+const hasDismissedFilter = computed(() => dismissedFrom.value !== '' || dismissedTo.value !== '')
 const hasDueFilter = computed(() => dueFrom.value !== '' || dueTo.value !== '')
 const hasTimeFilters = computed(() =>
-  hasCreatedFilter.value || hasCompletedFilter.value || hasDueFilter.value)
+  hasCreatedFilter.value || hasCompletedFilter.value || hasDismissedFilter.value
+  || hasDueFilter.value)
 const showEmptyGroups = computed(() =>
   status.value === 'OPEN' && activeProject.value === null && projectStatus.value === ''
   && keyword.value.trim() === '' && priority.value === ''
@@ -263,6 +272,8 @@ const currentFilterState = computed<FilterState>(() => ({
   createdTo: createdTo.value,
   completedFrom: completedFrom.value,
   completedTo: completedTo.value,
+  dismissedFrom: dismissedFrom.value,
+  dismissedTo: dismissedTo.value,
   dueFrom: dueFrom.value,
   dueTo: dueTo.value
 }))
@@ -276,6 +287,7 @@ const timeFilterTitle = computed(() => {
   const parts = [
     hasCreatedFilter.value ? '创建时间' : '',
     hasCompletedFilter.value ? '完成时间' : '',
+    hasDismissedFilter.value ? '不用处理时间' : '',
     hasDueFilter.value ? '截止时间' : ''
   ].filter(Boolean)
   return parts.length ? `时间筛选：已设置${parts.join('、')}` : '时间筛选'
@@ -364,6 +376,7 @@ const visibleItems = computed(() => {
     if (activeModule.value !== null && (todo.module ?? '') !== activeModule.value) return false
     if (!matchesCreatedRange(todo)) return false
     if (!matchesCompletedRange(todo)) return false
+    if (!matchesDismissedRange(todo)) return false
     return true
   })
   return sortTodos(filtered)
@@ -399,6 +412,7 @@ const truncated = computed(() =>
   activeProject.value === null && total.value > items.value.length)
 
 function matchesStatus(todo: Todo): boolean {
+  if (anyStatus.value && status.value === 'ALL') return true
   if (status.value === 'OPEN') return !todo.completed && !todo.dismissed
   if (status.value === 'DONE') return todo.completed
   if (status.value === 'DISMISSED') return todo.dismissed
@@ -501,8 +515,16 @@ watch(activeProject, () => {
 })
 
 watch(status, (value) => {
+  anyStatus.value = false
   if (value === 'DONE' && sortField.value === 'created') sortField.value = 'completed'
   else if (value === 'OPEN' && sortField.value === 'completed') sortField.value = 'created'
+})
+
+// 选“完成时间”排序时，当前状态若看不到已完成（未完成 / 不用处理）就自动切到已完成
+watch(sortField, (value) => {
+  if (value === 'completed' && (status.value === 'OPEN' || status.value === 'DISMISSED')) {
+    status.value = 'DONE'
+  }
 })
 
 function clearScopeFilters(): void {
@@ -520,6 +542,8 @@ function clearAllFilters(): void {
   createdTo.value = ''
   completedFrom.value = ''
   completedTo.value = ''
+  dismissedFrom.value = ''
+  dismissedTo.value = ''
   dueFrom.value = ''
   dueTo.value = ''
 }
@@ -551,6 +575,8 @@ function loadSavedViews(): SavedView[] {
           createdTo: typeof filters.createdTo === 'string' ? filters.createdTo : '',
           completedFrom: typeof filters.completedFrom === 'string' ? filters.completedFrom : '',
           completedTo: typeof filters.completedTo === 'string' ? filters.completedTo : '',
+          dismissedFrom: typeof filters.dismissedFrom === 'string' ? filters.dismissedFrom : '',
+          dismissedTo: typeof filters.dismissedTo === 'string' ? filters.dismissedTo : '',
           dueFrom: typeof filters.dueFrom === 'string' ? filters.dueFrom : '',
           dueTo: typeof filters.dueTo === 'string' ? filters.dueTo : ''
         }
@@ -573,6 +599,8 @@ function filtersEqual(left: FilterState, right: FilterState): boolean {
     && left.createdTo === right.createdTo && left.completedFrom === right.completedFrom
     && left.completedTo === right.completedTo
     && left.dueFrom === right.dueFrom && left.dueTo === right.dueTo
+    && left.dismissedFrom === right.dismissedFrom
+    && left.dismissedTo === right.dismissedTo
 }
 
 function applyView(view: SavedView): void {
@@ -587,6 +615,8 @@ function applyView(view: SavedView): void {
   createdTo.value = view.filters.createdTo
   completedFrom.value = view.filters.completedFrom
   completedTo.value = view.filters.completedTo
+  dismissedFrom.value = view.filters.dismissedFrom
+  dismissedTo.value = view.filters.dismissedTo
   dueFrom.value = view.filters.dueFrom
   dueTo.value = view.filters.dueTo
   if (activeProject.value) expandProject(activeProject.value)
@@ -686,6 +716,18 @@ function matchesCompletedRange(todo: Todo): boolean {
   const day = formatDate(todo.completedAt)
   if (completedFrom.value && day < completedFrom.value) return false
   if (completedTo.value && day > completedTo.value) return false
+  return true
+}
+
+// 与日历口径一致：不用处理时间取 dismissedAt，历史数据缺失时退回创建时间
+function matchesDismissedRange(todo: Todo): boolean {
+  if (!dismissedFrom.value && !dismissedTo.value) return true
+  if (!todo.dismissed) return false
+  const at = todo.dismissedAt || todo.createdAt
+  if (!at) return false
+  const day = formatDate(at)
+  if (dismissedFrom.value && day < dismissedFrom.value) return false
+  if (dismissedTo.value && day > dismissedTo.value) return false
   return true
 }
 
@@ -1007,7 +1049,8 @@ function matchesSelection(todo: Todo): boolean {
 
 function matchesClientFilters(todo: Todo): boolean {
   return matchesSelection(todo) && matchesCreatedRange(todo)
-    && matchesCompletedRange(todo) && matchesDueRange(todo) && (!urgentOnly.value || isUrgent(todo))
+    && matchesCompletedRange(todo) && matchesDismissedRange(todo)
+    && matchesDueRange(todo) && (!urgentOnly.value || isUrgent(todo))
 }
 
 async function quickCreate(projectKey: string, moduleName: string,
@@ -2804,6 +2847,23 @@ onUnmounted(() => {
             <input v-model="completedFrom" type="date" class="ws-date min-w-0 flex-1" aria-label="完成时间起" />
             <span class="shrink-0 text-[10px] opacity-60">至</span>
             <input v-model="completedTo" type="date" class="ws-date min-w-0 flex-1" aria-label="完成时间止" />
+          </div>
+        </div>
+        <div class="ws-date-field min-w-0" data-date-field="dismissed">
+          <div class="mb-1.5 flex h-5 items-center justify-between gap-2 text-[11px]">
+            <span class="font-medium">不用处理时间</span>
+            <button
+              v-if="hasDismissedFilter"
+              type="button"
+              class="ws-date-clear rounded-full px-1 text-[#007AFF] transition-colors hover:bg-[#007AFF]/[0.08] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/20 dark:text-[#64B5FF] dark:hover:bg-[#0A84FF]/[0.14]"
+              title="清除不用处理时间筛选"
+              @click="dismissedFrom = ''; dismissedTo = ''"
+            >清除</button>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <input v-model="dismissedFrom" type="date" class="ws-date min-w-0 flex-1" aria-label="不用处理时间起" />
+            <span class="shrink-0 text-[10px] opacity-60">至</span>
+            <input v-model="dismissedTo" type="date" class="ws-date min-w-0 flex-1" aria-label="不用处理时间止" />
           </div>
         </div>
         <div class="ws-date-field min-w-0" data-date-field="due">

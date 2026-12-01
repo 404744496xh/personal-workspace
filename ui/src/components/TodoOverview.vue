@@ -27,8 +27,8 @@ const today = todayString()
 type ViewMode = 'month' | 'week'
 
 const view = ref<ViewMode>('month')
-const cursor = ref(startOfMonth(new Date()))
-const weekCursor = ref(startOfWeek(new Date()))
+// 月/周共用同一个锚点日期：月视图显示锚点所在月，周视图显示锚点所在周，切视图时周期不跳
+const anchor = ref(startOfDay(new Date()))
 const cardEl = ref<HTMLElement | null>(null)
 const hoverKey = ref<string | null>(null)
 const tipLeft = ref(0)
@@ -50,18 +50,26 @@ interface DayCell {
   isToday: boolean
 }
 
-function startOfMonth(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), 1)
+function startOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate())
 }
 
 function startOfWeek(date: Date): Date {
-  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  const start = startOfDay(date)
   start.setDate(start.getDate() - ((start.getDay() + 6) % 7))
   return start
 }
 
 function shiftDays(date: Date, days: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days)
+}
+
+// 跨月翻页保留“几号”，目标月没有该日时收敛到月末，避免 1/31 + 1 月滚到 3 月
+function shiftMonths(date: Date, months: number): Date {
+  const year = date.getFullYear()
+  const month = date.getMonth() + months
+  const lastDay = new Date(year, month + 1, 0).getDate()
+  return new Date(year, month, Math.min(date.getDate(), lastDay))
 }
 
 function pad(value: number): string {
@@ -73,23 +81,20 @@ function keyOf(date: Date): string {
 }
 
 function shiftPeriod(delta: number): void {
-  if (view.value === 'month') {
-    cursor.value = new Date(cursor.value.getFullYear(), cursor.value.getMonth() + delta, 1)
-  } else {
-    weekCursor.value = shiftDays(weekCursor.value, delta * 7)
-  }
+  anchor.value = view.value === 'month'
+    ? shiftMonths(anchor.value, delta)
+    : shiftDays(anchor.value, delta * 7)
 }
 
 function resetPeriod(): void {
-  if (view.value === 'month') cursor.value = startOfMonth(new Date())
-  else weekCursor.value = startOfWeek(new Date())
+  anchor.value = startOfDay(new Date())
 }
 
 const monthLabel = computed(() =>
-  `${cursor.value.getFullYear()} 年 ${cursor.value.getMonth() + 1} 月`)
+  `${anchor.value.getFullYear()} 年 ${anchor.value.getMonth() + 1} 月`)
 
 const weekLabel = computed(() => {
-  const start = weekCursor.value
+  const start = startOfWeek(anchor.value)
   const end = shiftDays(start, 6)
   const tail = end.getFullYear() === start.getFullYear()
     ? `${end.getMonth() + 1} 月 ${end.getDate()} 日`
@@ -120,8 +125,8 @@ function cellOf(date: Date): DayCell {
 }
 
 const cells = computed<(DayCell | null)[]>(() => {
-  const year = cursor.value.getFullYear()
-  const month = cursor.value.getMonth()
+  const year = anchor.value.getFullYear()
+  const month = anchor.value.getMonth()
   const offset = (new Date(year, month, 1).getDay() + 6) % 7
   const days = new Date(year, month + 1, 0).getDate()
   const list: (DayCell | null)[] = []
@@ -134,7 +139,7 @@ const cells = computed<(DayCell | null)[]>(() => {
 })
 
 const weekDays = computed<DayCell[]>(() => {
-  const start = weekCursor.value
+  const start = startOfWeek(anchor.value)
   return Array.from({ length: 7 }, (_, index) => cellOf(shiftDays(start, index)))
 })
 
@@ -237,7 +242,7 @@ function clearTip(): void {
   hoverKey.value = null
 }
 
-watch([view, cursor, weekCursor], () => {
+watch([view, anchor], () => {
   clearTip()
   detailKey.value = null
 })
@@ -264,7 +269,16 @@ const detailLabel = computed(() => {
   return `${date.getMonth() + 1} 月 ${date.getDate()} 日 · 周${weekday}`
 })
 
-const detailGroups = computed(() => {
+type DayGroupKey = 'created' | 'completed' | 'dismissed'
+
+interface DayDetailGroup {
+  key: DayGroupKey
+  label: string
+  dot: string
+  items: Todo[]
+}
+
+const detailGroups = computed<DayDetailGroup[]>(() => {
   const day = detailDay.value
   if (!day) return []
   return [
@@ -319,6 +333,23 @@ function openStatMenu(event: MouseEvent, stat: 'open' | 'urgent' | 'dismissed'):
   ])
 }
 
+function openDayGroup(group: DayDetailGroup): void {
+  const day = detailDay.value
+  if (!day || group.items.length === 0) return
+  const key = day.key
+  const showFinished = group.items.some((todo) => props.projects.some((project) =>
+    project.name === todo.project && projectStatusOf(project) === 'ACCEPTED')) || undefined
+  if (group.key === 'created') {
+    emit('openTodos', { status: 'ALL', anyStatus: true, createdOn: key, showFinished })
+    return
+  }
+  if (group.key === 'completed') {
+    emit('openTodos', { status: 'DONE', completedOn: key, showFinished })
+    return
+  }
+  emit('openTodos', { status: 'DISMISSED', dismissedOn: key, showFinished })
+}
+
 function backfillTodo(): void {
   const day = detailDay.value
   if (!day) return
@@ -329,12 +360,15 @@ function backfillTodo(): void {
 
 function periodKeys(): { start: string; end: string } {
   if (view.value === 'month') {
+    const year = anchor.value.getFullYear()
+    const month = anchor.value.getMonth()
     return {
-      start: keyOf(new Date(cursor.value.getFullYear(), cursor.value.getMonth(), 1)),
-      end: keyOf(new Date(cursor.value.getFullYear(), cursor.value.getMonth() + 1, 0))
+      start: keyOf(new Date(year, month, 1)),
+      end: keyOf(new Date(year, month + 1, 0))
     }
   }
-  return { start: keyOf(weekCursor.value), end: keyOf(shiftDays(weekCursor.value, 6)) }
+  const start = startOfWeek(anchor.value)
+  return { start: keyOf(start), end: keyOf(shiftDays(start, 6)) }
 }
 
 async function saveReport(): Promise<void> {
@@ -720,11 +754,18 @@ function openTodoDetail(todo: Todo): void {
       >这天没有记录</p>
       <div v-else class="space-y-4">
         <section v-for="group in detailGroups" :key="group.key">
-          <h3 class="flex items-center gap-2 text-[12px] font-medium text-[#6e6e73] dark:text-[#98989d]">
+          <button
+            type="button"
+            class="ws-day-detail-group flex w-full items-center gap-2 rounded-md px-1 py-0.5 text-left text-[12px] font-medium text-[#6e6e73] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/25 disabled:cursor-default enabled:hover:bg-black/[0.04] enabled:hover:text-[#1d1d1f] dark:text-[#98989d] dark:enabled:hover:bg-white/[0.06] dark:enabled:hover:text-[#f5f5f7]"
+            :disabled="group.items.length === 0"
+            :title="group.items.length ? '在待办中查看这一天的记录' : undefined"
+            :aria-label="group.items.length ? `在待办中查看${group.label} ${group.items.length} 条` : undefined"
+            @click="openDayGroup(group)"
+          >
             <i class="h-1.5 w-1.5 rounded-full" :class="group.dot" aria-hidden="true"></i>
             {{ group.label }}
             <span class="tabular-nums">{{ group.items.length }}</span>
-          </h3>
+          </button>
           <ul v-if="group.items.length" class="mt-1.5 space-y-1">
             <li v-for="todo in group.items" :key="todo.name">
               <button
