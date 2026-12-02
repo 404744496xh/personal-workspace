@@ -4,7 +4,7 @@ Halo 2.26+ 的前台个人工作台插件：把待办、项目、快速命令与
 
 后端 Java 21 + WebFlux，前端 Vue 3 + Vite + Tailwind，笔记编辑器使用 Vditor。
 
-当前版本：`0.6.100`
+当前版本：`0.6.208`
 
 ![待办](docs/screenshots/todos.png)
 
@@ -132,7 +132,7 @@ AI 识别导入（需在插件设置中配置 OpenAI 兼容接口）：
 
 ```bash
 ./gradlew build
-# 产物：build/libs/personal-workspace-0.6.100.jar
+# 产物：build/libs/personal-workspace-0.6.208.jar
 ```
 
 打开 Halo Console →「插件 → 安装」，上传 jar 并启用，然后访问 `/workspace`。
@@ -163,7 +163,7 @@ pnpm run build    # 先复制 Vditor 静态资源，再构建 ui/build/dist
 
 插件设置页（Console → 插件 → 个人工作台 → 设置）包含：
 
-- **基础设置**：整块折叠快捷键，默认 `z+d+v`
+- **基础设置**：三个快捷键，均在插件设置中配置——整块折叠（默认 `z+d+v`）、新建待办（默认 `n+t`，直接打开新建表单）、全局搜索（默认 `s+s`），按顺序输入且焦点不在输入框或编辑器时生效
 - **AI 与报告**：接口地址（Base URL，如 `https://api.deepseek.com/v1`，无需带 `/chat/completions`）、模型名、API Key；任意 OpenAI 兼容接口均可，留空则关闭 AI 识别，规则导入照常使用
 - **报告模板**（同在「AI 与报告」页）：周报 / 月报的结构模板，用 Markdown 标题定义章节，可写每节要点与写作要求；留空使用内置研发模板，保存后下一次生成立即生效
 
