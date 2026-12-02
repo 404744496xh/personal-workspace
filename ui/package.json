@@ -1,7 +1,7 @@
 {
   "name": "personal-workspace-ui",
   "private": true,
-  "version": "0.6.199",
+  "version": "0.6.208",
   "type": "module",
   "scripts": {
     "dev": "vite",
