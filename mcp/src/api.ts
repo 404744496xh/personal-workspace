@@ -14,6 +14,7 @@ export interface Todo {
   dismissedAt: string | null
   pinned: boolean
   createdAt: string | null
+  source: 'USER' | 'AGENT' | null
 }
 
 export interface TodoList {
@@ -31,6 +32,7 @@ export interface Project {
   note: string | null
   links: string[]
   tags: string[]
+  source: 'USER' | 'AGENT' | null
 }
 
 export interface NoteSummary {
@@ -85,6 +87,7 @@ export interface TodoPayload {
   dismissed: boolean
   pinned: boolean
   createdAt: string | null
+  source?: 'USER' | 'AGENT' | null
 }
 
 export interface ProjectPayload {
@@ -94,6 +97,7 @@ export interface ProjectPayload {
   note: string | null
   links: string[]
   tags: string[]
+  source?: 'USER' | 'AGENT' | null
 }
 
 export interface NotePayload {

@@ -11,7 +11,8 @@ public record ProjectView(
     String note,
     List<String> links,
     List<String> tags,
-    List<StatusChangeView> statusHistory
+    List<StatusChangeView> statusHistory,
+    String source
 ) {
 
     public record StatusChangeView(String status, String startedAt) {
@@ -36,8 +37,13 @@ public record ProjectView(
             spec.getNote(),
             spec.getLinks() == null ? List.of() : List.copyOf(spec.getLinks()),
             spec.getTags() == null ? List.of() : List.copyOf(spec.getTags()),
-            historyOf(project)
+            historyOf(project),
+            sourceOf(spec.getSource())
         );
+    }
+
+    private static String sourceOf(String source) {
+        return "AGENT".equalsIgnoreCase(source) ? "AGENT" : "USER";
     }
 
     private static List<StatusChangeView> historyOf(WorkspaceProject project) {

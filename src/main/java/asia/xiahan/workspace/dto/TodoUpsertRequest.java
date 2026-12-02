@@ -18,6 +18,7 @@ public record TodoUpsertRequest(
     Boolean pinned,
     @Pattern(regexp = "NONE|DAILY|WEEKLY|MONTHLY") String recurrence,
     @Size(max = 40) String createdAt,
-    @Size(max = 64) String owner
+    @Size(max = 64) String owner,
+    @Pattern(regexp = "USER|AGENT") String source
 ) {
 }

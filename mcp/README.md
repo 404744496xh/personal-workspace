@@ -131,10 +131,10 @@ ChatGPT 网页版、Claude 网页版、手机 AI 等不能启动你电脑上的�
 | --- | --- |
 | `list_todos` | 查询待办；`status` 默认 `OPEN`，可按关键词、优先级、项目、模块过滤 |
 | `get_todo` | 按 `name` 读取完整待办（含详情与项目状态快照） |
-| `create_todo` | 新建待办；支持项目/模块、截止日期、姓名、今日聚焦 |
+| `create_todo` | 记录**已完成**待办；强制 `completed=true`，自动写 `source=AGENT`，同项目内按标题去重 |
 | `update_todo` | 更新待办；可完成、不用处理、置顶、移动项目/模块 |
 | `list_projects` | 列出项目、模块与项目状态 |
-| `create_project` | 新建项目（状态默认 `NOT_STARTED`） |
+| `create_project` | 新建项目（状态默认 `NOT_STARTED`）；自动写 `source=AGENT`，按标题去重 |
 | `update_project` | 改标题、模块、状态、备注、链接、标签 |
 | `rename_project_module` | 重命名模块，并同步该项目待办的模块名 |
 | `list_notes` | 按关键词搜索笔记摘要 |
@@ -151,6 +151,15 @@ ChatGPT 网页版、Claude 网页版、手机 AI 等不能启动你电脑上的�
 - 未分类内容不能设置模块。
 - 待办创建时记录项目当前状态快照（`projectStatus`）；项目状态后续推进不会回改旧待办。
 - 没有删除类工具；需要删除请回工作台页面操作。
+
+## Agent 自动记录
+
+`create_todo` / `create_project` 是给 AI Agent 记录工作用的，写入的数据会带 `source=AGENT`，工作台里显示「Agent 记录 / Agent 创建」徽标。
+
+- **只记完成**：`create_todo` 的 `completed` 必须为 `true`，未完成的工作不要写入工作台。
+- **自动去重**：`create_todo` 会在同项目内按标题比对（忽略空格与标点），已有相同待办时拒绝创建；请改用 `update_todo` 补充详情或确认完成。`create_project` 同样按标题去重。
+- **项目对应**：通常把当前仓库根目录名作为项目标题；没有该项目时先 `create_project`。
+- **记录粒度**：一个交付批次记一条，标题写“做成了什么”，`detail` 写改动点、验证结果与 commit（如有）。
 
 ## 本地冒烟测试
 

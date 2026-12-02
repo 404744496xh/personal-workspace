@@ -133,7 +133,7 @@ function isDueToday(): boolean {
         class="ws-todo-detail line-clamp-2 text-[12px] text-[#6e6e73] dark:text-[#98989d]"
       >{{ todo.detail }}</p>
       <div
-        v-if="scope || todo.reporter || todo.dueDate || todo.completedAt || todo.createdAt"
+        v-if="scope || todo.reporter || todo.dueDate || todo.completedAt || todo.createdAt || todo.source === 'AGENT'"
         class="ws-meta mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular-nums text-[#6e6e73] dark:text-[#98989d]"
       >
         <button
@@ -150,6 +150,17 @@ function isDueToday(): boolean {
         >
           <span class="h-1.5 w-1.5 rounded-full" :class="statusMeta.dot" aria-hidden="true"></span>
           项目状态 {{ statusMeta.label }}
+        </span>
+        <span
+          v-if="todo.source === 'AGENT'"
+          class="ws-agent-tag inline-flex items-center gap-1 rounded-full bg-[#5E5CE6]/[0.10] px-1.5 py-[1px] text-[10px] font-medium text-[#5E5CE6] dark:bg-[#7D7AFF]/[0.18] dark:text-[#A5A2FF]"
+          title="由 AI Agent 自动记录"
+        >
+          <svg class="h-2.5 w-2.5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 1.8l1.2 3.2 3.2 1.2-3.2 1.2L8 10.6 6.8 7.4 3.6 6.2l3.2-1.2z" />
+            <path d="M12.6 10.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z" opacity=".7" />
+          </svg>
+          Agent 记录
         </span>
         <span v-if="todo.reporter" class="ws-reporter">姓名 {{ todo.reporter }}</span>
         <span

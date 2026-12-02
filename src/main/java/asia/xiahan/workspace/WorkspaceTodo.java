@@ -97,6 +97,12 @@ public class WorkspaceTodo extends AbstractExtension {
         @Schema(description = "Custom creation time in ISO-8601; falls back to metadata time")
         private String createdAt;
 
+        @Schema(
+            description = "Who created the todo; AGENT means auto-recorded by an AI agent",
+            allowableValues = {"USER", "AGENT"}
+        )
+        private String source;
+
         public String getOwner() {
             return owner;
         }
@@ -239,6 +245,14 @@ public class WorkspaceTodo extends AbstractExtension {
 
         public void setCreatedAt(String createdAt) {
             this.createdAt = createdAt;
+        }
+
+        public String getSource() {
+            return source;
+        }
+
+        public void setSource(String source) {
+            this.source = source;
         }
     }
 }

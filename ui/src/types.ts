@@ -2,6 +2,7 @@ import type { ProjectStatus } from './projectStatus'
 
 export type Priority = 'HIGH' | 'MEDIUM' | 'LOW'
 export type Recurrence = 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY'
+export type RecordSource = 'USER' | 'AGENT'
 
 export interface ProjectStatusChange {
   status: ProjectStatus
@@ -17,6 +18,7 @@ export interface Project {
   links: string[]
   tags: string[]
   statusHistory?: ProjectStatusChange[]
+  source?: RecordSource | null
 }
 
 export interface Todo {
@@ -36,6 +38,7 @@ export interface Todo {
   pinned: boolean
   recurrence: Recurrence | null
   createdAt: string | null
+  source?: RecordSource | null
 }
 
 export interface TodoListResponse {

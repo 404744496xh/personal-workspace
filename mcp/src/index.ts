@@ -112,7 +112,8 @@ function compactTodo(todo: Todo, projects: Project[]) {
     reporter: todo.reporter,
     dueDate: todo.dueDate,
     createdAt: todo.createdAt,
-    completedAt: todo.completedAt
+    completedAt: todo.completedAt,
+    source: todo.source ?? 'USER'
   }
 }
 
@@ -181,6 +182,16 @@ async function collectTodos(
   return collected
 }
 
+const normalizeTitle = (value: string): string =>
+  value.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
+
+async function findDuplicateTodo(project: string | null, title: string): Promise<Todo | null> {
+  const todos = await collectTodos({ status: 'ALL' }, () => false)
+  const needle = normalizeTitle(title)
+  return todos.find((todo) => (todo.project ?? null) === project
+    && normalizeTitle(todo.title) === needle) ?? null
+}
+
 server.registerTool(
   'list_todos',
   {
@@ -247,43 +258,61 @@ server.registerTool(
 server.registerTool(
   'create_todo',
   {
-    title: '新建待办',
+    title: '记录已完成待办',
     description:
-      '新建待办。project 传项目 name 或标题，不传即未分类；module 不存在时会自动加入项目。' +
-      '待办会记录项目当前状态快照；priority 默认 MEDIUM。',
+      'Agent 记录已完成工作专用：只创建已完成（completed 必须为 true）且来源为 AGENT 的待办。' +
+      '创建前会在同项目下按标题自动去重（忽略空格与标点），已有相同待办时拒绝创建，' +
+      '请改用 update_todo 补充已有待办。project 传项目 name 或标题，不传即未分类；' +
+      'module 不存在时会自动加入项目。待办会记录项目当前状态快照；priority 默认 MEDIUM。',
     inputSchema: {
-      title: z.string().min(1).max(200),
-      detail: z.string().max(5000).optional(),
+      title: z.string().min(1).max(200).describe('完成的工作，写“做成了什么”'),
+      detail: z.string().max(5000).optional().describe('改动点、验证结果与 commit'),
       priority: z.enum(priorityEnum).optional().default('MEDIUM'),
-      project: z.string().max(200).optional().describe('项目 name 或标题'),
+      project: z.string().max(200).optional().describe('项目 name 或标题，通常传当前仓库项目'),
       module: z.string().max(32).optional(),
       reporter: z.string().max(64).optional().describe('提出人姓名'),
       dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('截止日期 YYYY-MM-DD'),
-      completed: z.boolean().optional(),
-      dismissed: z.boolean().optional().describe('标记为不用处理'),
+      completed: z.boolean().optional().default(true)
+        .describe('必须为 true；Agent 只记录已完成待办'),
       pinned: z.boolean().optional().describe('加入今日聚焦'),
-      createdAt: z.string().max(40).optional().describe('创建时间，默认服务器当前时间')
+      createdAt: z.string().max(40).optional().describe('创建时间，默认服务器当前时间'),
+      allowDuplicate: z.boolean().optional().default(false)
+        .describe('同项目已有相同标题时仍强制新建，默认 false')
     }
   },
   async (input) => {
+    if (input.completed === false) {
+      throw new Error('Agent 只能记录已完成的待办：completed 必须为 true。'
+        + '未完成的工作请留在对话里，不要写入工作台。')
+    }
     const project = await resolveProject(input.project)
     if (!project && blankToNull(input.module)) {
       throw new Error('未分类待办不能设置模块，请先指定 project。')
     }
     const module = project ? blankToNull(input.module) : null
     await ensureModule(project, module)
+    const title = input.title.trim()
+    const duplicate = await findDuplicateTodo(project?.name ?? null, title)
+    if (duplicate && !input.allowDuplicate) {
+      throw new Error(
+        `已存在相同待办「${duplicate.title}」（name=${duplicate.name}，`
+        + `${duplicate.completed ? '已完成' : '未完成'}）。`
+        + '请改用 update_todo 补充详情或确认完成；确需再记一条请传 allowDuplicate=true。'
+      )
+    }
     const created = await api.createTodo({
-      title: input.title.trim(),
+      title,
       detail: blankToNull(input.detail),
       priority: input.priority,
       project: project?.name ?? null,
       module,
       reporter: blankToNull(input.reporter),
       dueDate: blankToNull(input.dueDate),
-      completed: input.completed ?? false,
-      dismissed: input.dismissed ?? false,
+      completed: true,
+      dismissed: false,
       pinned: input.pinned ?? false,
-      createdAt: blankToNull(input.createdAt)
+      createdAt: blankToNull(input.createdAt),
+      source: 'AGENT'
     })
     return ok({ created: compactTodo(created, await api.listProjects()) })
   }
@@ -390,24 +419,35 @@ server.registerTool(
   'create_project',
   {
     title: '新建项目',
-    description: '新建项目。status 默认 NOT_STARTED；modules 最多 20 个。',
+    description:
+      'Agent 新建项目专用：项目来源会记为 AGENT。按标题去重（忽略空格与标点），' +
+      '已存在同名项目时拒绝创建。status 默认 NOT_STARTED；modules 最多 20 个。',
     inputSchema: {
-      title: z.string().min(1).max(200),
+      title: z.string().min(1).max(200).describe('通常传当前仓库目录名'),
       modules: z.array(z.string().min(1).max(32)).max(20).optional(),
       status: z.enum(projectStatusEnum).optional().default('NOT_STARTED'),
-      note: z.string().max(2000).optional(),
+      note: z.string().max(2000).optional().describe('可写本地仓库路径'),
       links: z.array(z.string().min(1).max(2000)).max(20).optional(),
       tags: z.array(z.string().min(1).max(32)).max(10).optional()
     }
   },
   async (input) => {
+    const title = input.title.trim()
+    const projects = await api.listProjects()
+    const needle = normalizeTitle(title)
+    const duplicate = projects.find((project) => normalizeTitle(project.title) === needle)
+    if (duplicate) {
+      throw new Error(`已存在同名项目「${duplicate.title}」（name=${duplicate.name}），`
+        + '请直接使用该项目，或用 update_project 更新。')
+    }
     const created = await api.createProject({
-      title: input.title.trim(),
+      title,
       modules: input.modules ?? [],
       status: input.status,
       note: blankToNull(input.note),
       links: input.links ?? [],
-      tags: input.tags ?? []
+      tags: input.tags ?? [],
+      source: 'AGENT'
     })
     return ok({ created })
   }

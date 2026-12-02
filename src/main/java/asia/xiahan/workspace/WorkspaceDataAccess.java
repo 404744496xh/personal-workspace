@@ -213,6 +213,7 @@ public class WorkspaceDataAccess {
                         nextSpec.setRecurrence(spec.getRecurrence());
                         nextSpec.setSeriesId(seriesId);
                         nextSpec.setCreatedAt(Instant.now().toString());
+                        nextSpec.setSource(normalizeSource(spec.getSource()));
                         next.setSpec(nextSpec);
                         return next;
                     })
@@ -283,7 +284,8 @@ public class WorkspaceDataAccess {
 
     public Mono<WorkspaceProject> createProject(String owner, ProjectUpsertRequest request) {
         return Mono.fromSupplier(() -> buildProject(owner, request.title(), request.modules(),
-                request.status(), request.note(), request.links(), request.tags()))
+                request.status(), request.note(), request.links(), request.tags(),
+                request.source()))
             .flatMap(client::create)
             .flatMap(project -> appendChange(owner, "project", project.getMetadata().getName(),
                 false, Instant.now().toString(), serialize(ProjectView.of(project)))
@@ -693,7 +695,8 @@ public class WorkspaceDataAccess {
             todo.getSpec().getCreatedAt() != null
                 ? todo.getSpec().getCreatedAt()
                 : todo.getMetadata().getCreationTimestamp() == null
-                    ? null : todo.getMetadata().getCreationTimestamp().toString());
+                    ? null : todo.getMetadata().getCreationTimestamp().toString(),
+            normalizeSource(todo.getSpec().getSource()));
     }
 
     public BackupPayload.BackupProject toBackupProject(WorkspaceProject project) {
@@ -710,7 +713,8 @@ public class WorkspaceDataAccess {
             view.statusHistory().stream()
                 .map(change -> new BackupPayload.BackupStatusChange(
                     change.status(), change.startedAt()))
-                .toList());
+                .toList(),
+            view.source());
     }
 
     public BackupPayload.BackupCommand toBackupCommand(WorkspaceQuickCmd command) {
@@ -747,7 +751,7 @@ public class WorkspaceDataAccess {
         for (var source : nullSafe(payload.projects())) {
             var project = buildProject(owner, source.title(), source.modules(),
                 source.status() != null ? source.status() : "DEV",
-                source.note(), source.links(), source.tags());
+                source.note(), source.links(), source.tags(), source.source());
             if (source.statusHistory() != null && !source.statusHistory().isEmpty()) {
                 var history = source.statusHistory().stream()
                     .filter(change -> change != null && change.status() != null)
@@ -810,6 +814,7 @@ public class WorkspaceDataAccess {
             if (isRecurring(spec) && spec.getSeriesId() == null) {
                 spec.setSeriesId(UUID.randomUUID().toString());
             }
+            spec.setSource(normalizeSource(source.source()));
             todo.setSpec(spec);
             var oldTodoName = trimToNull(source.name());
             if (oldTodoName != null) {
@@ -1006,7 +1011,7 @@ public class WorkspaceDataAccess {
     }
 
     private WorkspaceProject buildProject(String owner, String title, List<String> modules,
-        String status, String note, List<String> links, List<String> tags) {
+        String status, String note, List<String> links, List<String> tags, String source) {
         var project = new WorkspaceProject();
         project.setMetadata(newMetadata());
         var spec = new WorkspaceProject.Spec();
@@ -1020,6 +1025,7 @@ public class WorkspaceDataAccess {
         spec.setNote(trimToNull(note));
         spec.setLinks(normalizeLinks(links));
         spec.setTags(normalizeTags(tags));
+        spec.setSource(normalizeSource(source));
         project.setSpec(spec);
         return project;
     }
@@ -1186,6 +1192,17 @@ public class WorkspaceDataAccess {
         if (creating || request.pinned() != null) {
             spec.setPinned(Boolean.TRUE.equals(request.pinned()));
         }
+        if (creating) {
+            spec.setSource(normalizeSource(request.source()));
+            if ("AGENT".equals(spec.getSource()) && !spec.isCompleted()) {
+                throw ApiException.badRequest("Agent 来源的待办只能记录为已完成");
+            }
+        }
+    }
+
+    private static String normalizeSource(String source) {
+        return "AGENT".equalsIgnoreCase(source == null ? null : source.trim())
+            ? "AGENT" : "USER";
     }
 
     private static Metadata newMetadata() {

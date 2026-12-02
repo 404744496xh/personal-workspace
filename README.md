@@ -4,7 +4,7 @@ Halo 2.26+ 的前台个人工作台插件：把待办、项目、快速命令与
 
 后端 Java 21 + WebFlux，前端 Vue 3 + Vite + Tailwind，笔记编辑器使用 Vditor。
 
-当前版本：`0.6.208`
+当前版本：`0.6.209`
 
 ![待办](docs/screenshots/todos.png)
 
@@ -46,6 +46,7 @@ Halo 2.26+ 的前台个人工作台插件：把待办、项目、快速命令与
 - 多选后工具条收拢为「批量操作」菜单：标记完成 / 标记不用处理 / 移动到… / 删除所选 / 清除选择；旁边的「复制」菜单可选复制完整信息或仅复制标题
 - 已验收项目的待办默认隐藏，工具栏眼睛按钮可切换；待办行可跳转或新建关联笔记
 - 创建待办时若选了项目，会把项目当时的状态一并记录在该待办上，并在待办行内以「项目状态 X」展示；之后项目状态变化不影响旧待办，把待办移动到别的项目时刷新为新项目当前状态；升级前未记录状态的老待办行内显示项目当前状态
+- Agent 自动记录的待办带有紫色「Agent 记录」徽标（`source=AGENT`），与人工创建（`source=USER`）区分；MCP 新建时强制已完成，并在同项目内按标题去重
 - 保存筛选视图：把当前关键词、状态、优先级、项目 / 模块、项目状态与时间区间存成命名视图，搜索框内的书签按钮一键恢复，视图保存在当前浏览器
 
 ### 导入
@@ -71,6 +72,7 @@ AI 识别导入（需在插件设置中配置 OpenAI 兼容接口）：
 ![项目](docs/screenshots/projects.png)
 
 - 卡片展示状态、待办统计、模块、备注与关联链接；状态分为未开始 / 开发中 / 测试中 / 已上线 / 已验收
+- Agent 自动创建的项目在状态徽标旁显示「Agent 创建」（`source=AGENT`），便于和人工项目区分
 - 已验收项目默认隐藏，工具栏眼睛按钮可切换；按标题进入已验收项目时自动显示
 - 状态徽标下是可视化状态轨道：彩色节点与连线表示每段状态，每段宽度按该状态持续天数占比分配，节点上方是起始日期、下方是状态名，末端标「至今」；极短阶段只留色点，完整日期与天数看悬停提示；切换状态自动追加记录，编辑其他字段不会产生新记录
 - 升级前已有项目没有历史记录，时间线以创建时间作为当前状态的起点；之后的每次状态切换都会准确记录
@@ -132,7 +134,7 @@ AI 识别导入（需在插件设置中配置 OpenAI 兼容接口）：
 
 ```bash
 ./gradlew build
-# 产物：build/libs/personal-workspace-0.6.208.jar
+# 产物：build/libs/personal-workspace-0.6.209.jar
 ```
 
 打开 Halo Console →「插件 → 安装」，上传 jar 并启用，然后访问 `/workspace`。
@@ -216,8 +218,8 @@ AI 识别走页面接口：`POST /workspace/api/ai-import`，body `{text}`（≤
 
 请求体字段：
 
-- 待办：`title`（必填 ≤200）、`detail`（≤5000）、`priority`（必填 `HIGH/MEDIUM/LOW`）、`project`、`module`（≤32）、`dueDate`、`completed`、`dismissed`、`createdAt`、`reporter`、`recurrence`（`NONE/DAILY/WEEKLY/MONTHLY`，非 `NONE` 时必须有 `dueDate`）；`completedAt` / `dismissedAt` / `projectStatus`（项目状态快照）/ `seriesId`（重复系列）由服务端维护
-- 项目：`title`、`modules`（≤20）、`status`（`NOT_STARTED/DEV/TEST/RELEASED/ACCEPTED`）、`note`、`links`（≤20）、`tags`（≤10）；`statusHistory` 可选，最多 100 段，每段为 `{status, startedAt}`，日期需升序、相邻状态不能相同，最后一段状态即当前状态
+- 待办：`title`（必填 ≤200）、`detail`（≤5000）、`priority`（必填 `HIGH/MEDIUM/LOW`）、`project`、`module`（≤32）、`dueDate`、`completed`、`dismissed`、`createdAt`、`reporter`、`recurrence`（`NONE/DAILY/WEEKLY/MONTHLY`，非 `NONE` 时必须有 `dueDate`）、`source`（`USER/AGENT`，仅创建时生效，默认 `USER`）；`completedAt` / `dismissedAt` / `projectStatus`（项目状态快照）/ `seriesId`（重复系列）由服务端维护
+- 项目：`title`、`modules`（≤20）、`status`（`NOT_STARTED/DEV/TEST/RELEASED/ACCEPTED`）、`note`、`links`（≤20）、`tags`（≤10）、`source`（`USER/AGENT`，仅创建时生效，默认 `USER`）；`statusHistory` 可选，最多 100 段，每段为 `{status, startedAt}`，日期需升序、相邻状态不能相同，最后一段状态即当前状态
 - 命令：`title`、`command`（≤5000）、`note`、`category`、`project`（可选）、`tags`
 - 笔记：`title`、`content`（≤200000）、`project`、`module`、`todos`（≤50）、`tags`
 
@@ -227,14 +229,16 @@ AI 识别走页面接口：`POST /workspace/api/ai-import`，body `{text}`（≤
 
 `mcp/` 提供本地 stdio MCP 服务，让 Qoder、Claude Desktop 等 AI 客户端查询和改动待办、项目、笔记与命令。个人令牌、构建方式与客户端配置见 [mcp/README.md](mcp/README.md)。
 
+Agent 记录约定：`create_todo` 只接受 `completed=true`，自动写入 `source=AGENT`，并在同项目内按标题（忽略空格与标点）去重；`create_project` 自动标记 `source=AGENT` 并按标题去重。服务端也会拒绝创建未完成的 `source=AGENT` 待办。人工记录走网页表单，默认 `source=USER`。工作台会把两类来源用「Agent 记录 / Agent 创建」徽标区分。
+
 ## 数据模型
 
 4 个 `workspace.halo.run/v1alpha1` CRD，`spec.owner` 存 Halo 用户名：
 
 | Kind | 用途 | 索引 |
 | --- | --- | --- |
-| WorkspaceTodo | 待办（项目、模块、项目状态快照、截止日期、重复规则、完成 / 不用处理时间） | owner、completed、dismissed、priority、dueDate、title、detail、tags |
-| WorkspaceProject | 项目（模块、状态与状态时间线、备注、链接） | owner |
+| WorkspaceTodo | 待办（项目、模块、项目状态快照、截止日期、重复规则、完成 / 不用处理时间、来源） | owner、completed、dismissed、priority、dueDate、title、detail、tags |
+| WorkspaceProject | 项目（模块、状态与状态时间线、备注、链接、来源） | owner |
 | WorkspaceQuickCmd | 快速命令（命令、分类、可选关联项目） | owner |
 | WorkspaceNote | 笔记（Markdown 正文、关联、更新时间） | owner |
 

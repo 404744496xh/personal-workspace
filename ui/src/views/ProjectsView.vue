@@ -518,17 +518,30 @@ onMounted(() => {
         </header>
 
         <div class="mb-3 flex flex-col items-start gap-1.5">
-          <span
-            class="ws-project-status-badge inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
-            :class="projectStatusMeta(projectStatusOf(project)).badge"
-          >
-            <i
-              class="h-1.5 w-1.5 rounded-full"
-              :class="projectStatusMeta(projectStatusOf(project)).dot"
-              aria-hidden="true"
-            ></i>
-            {{ projectStatusMeta(projectStatusOf(project)).label }}
-          </span>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span
+              class="ws-project-status-badge inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
+              :class="projectStatusMeta(projectStatusOf(project)).badge"
+            >
+              <i
+                class="h-1.5 w-1.5 rounded-full"
+                :class="projectStatusMeta(projectStatusOf(project)).dot"
+                aria-hidden="true"
+              ></i>
+              {{ projectStatusMeta(projectStatusOf(project)).label }}
+            </span>
+            <span
+              v-if="project.source === 'AGENT'"
+              class="ws-agent-tag inline-flex items-center gap-1 rounded-full bg-[#5E5CE6]/[0.10] px-2 py-1 text-[11px] font-medium text-[#5E5CE6] dark:bg-[#7D7AFF]/[0.18] dark:text-[#A5A2FF]"
+              title="由 AI Agent 自动创建"
+            >
+              <svg class="h-3 w-3" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M8 1.8l1.2 3.2 3.2 1.2-3.2 1.2L8 10.6 6.8 7.4 3.6 6.2l3.2-1.2z" />
+                <path d="M12.6 10.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z" opacity=".7" />
+              </svg>
+              Agent 创建
+            </span>
+          </div>
           <ProjectTimeline :entries="project.statusHistory ?? []" />
         </div>
 

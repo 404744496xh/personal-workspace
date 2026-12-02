@@ -18,7 +18,8 @@ public record TodoView(
     String dismissedAt,
     boolean pinned,
     String recurrence,
-    String createdAt
+    String createdAt,
+    String source
 ) {
 
     public static TodoView of(WorkspaceTodo todo) {
@@ -43,7 +44,12 @@ public record TodoView(
             spec.getDismissedAt(),
             spec.isPinned(),
             spec.getRecurrence() == null ? "NONE" : spec.getRecurrence(),
-            created
+            created,
+            sourceOf(spec.getSource())
         );
+    }
+
+    private static String sourceOf(String source) {
+        return "AGENT".equalsIgnoreCase(source) ? "AGENT" : "USER";
     }
 }

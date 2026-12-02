@@ -64,6 +64,12 @@ public class WorkspaceProject extends AbstractExtension {
         @Schema(description = "Tags, de-duplicated by the server")
         private List<String> tags = new ArrayList<>();
 
+        @Schema(
+            description = "Who created the project; AGENT means auto-created by an AI agent",
+            allowableValues = {"USER", "AGENT"}
+        )
+        private String source;
+
         public String getOwner() {
             return owner;
         }
@@ -134,6 +140,14 @@ public class WorkspaceProject extends AbstractExtension {
 
         public void setTags(List<String> tags) {
             this.tags = tags == null ? new ArrayList<>() : tags;
+        }
+
+        public String getSource() {
+            return source;
+        }
+
+        public void setSource(String source) {
+            this.source = source;
         }
     }
 
