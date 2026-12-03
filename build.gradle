@@ -7,7 +7,7 @@ plugins {
 }
 
 group = 'asia.xiahan'
-version = '0.6.209'
+version = '0.6.211'
 
 java {
     sourceCompatibility = JavaVersion.VERSION_21

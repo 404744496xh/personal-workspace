@@ -7,6 +7,7 @@ import type { NotesTarget, TodosTarget } from '../searchTarget'
 import { copyText, formatDate, messageOf, todayString } from '../utils'
 import { useToast } from '../lib/toast'
 import TodoOverview from '../components/TodoOverview.vue'
+import CompletionStats from '../components/CompletionStats.vue'
 import Toast from '../components/Toast.vue'
 import ContextMenu from '../components/ContextMenu.vue'
 import Button from '../components/ui/Button.vue'
@@ -324,6 +325,15 @@ onMounted(load)
         class="px-3 pb-1 pt-1 text-[11px] text-[#6e6e73] dark:text-[#98989d]"
       >仅显示最新创建的 {{ inProgress.length }} 条，其余 {{ openItems.length - inProgress.length }} 条在待办页</p>
     </section>
+
+    <CompletionStats
+      v-if="!loading && !error"
+      class="mb-4"
+      :todos="items"
+      :projects="projects"
+      :truncated="total > items.length"
+      @open-todos="(target) => emit('openTodos', target)"
+    />
 
     <ContextMenu
       v-if="contextMenu.open"

@@ -24,10 +24,10 @@ const emit = defineEmits<{
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
 const today = todayString()
-type ViewMode = 'month' | 'week'
+type ViewMode = 'month' | 'week' | 'year'
 
 const view = ref<ViewMode>('month')
-// 月/周共用同一个锚点日期：月视图显示锚点所在月，周视图显示锚点所在周，切视图时周期不跳
+// 月/周/年共用同一个锚点日期：切视图时周期不跳，翻页按当前粒度移动
 const anchor = ref(startOfDay(new Date()))
 const cardEl = ref<HTMLElement | null>(null)
 const hoverKey = ref<string | null>(null)
@@ -81,9 +81,13 @@ function keyOf(date: Date): string {
 }
 
 function shiftPeriod(delta: number): void {
-  anchor.value = view.value === 'month'
-    ? shiftMonths(anchor.value, delta)
-    : shiftDays(anchor.value, delta * 7)
+  if (view.value === 'year') {
+    anchor.value = shiftMonths(anchor.value, delta * 12)
+  } else if (view.value === 'month') {
+    anchor.value = shiftMonths(anchor.value, delta)
+  } else {
+    anchor.value = shiftDays(anchor.value, delta * 7)
+  }
 }
 
 function resetPeriod(): void {
@@ -93,6 +97,8 @@ function resetPeriod(): void {
 const monthLabel = computed(() =>
   `${anchor.value.getFullYear()} 年 ${anchor.value.getMonth() + 1} 月`)
 
+const yearLabel = computed(() => `${anchor.value.getFullYear()} 年`)
+
 const weekLabel = computed(() => {
   const start = startOfWeek(anchor.value)
   const end = shiftDays(start, 6)
@@ -101,6 +107,13 @@ const weekLabel = computed(() => {
     : `${end.getFullYear()} 年 ${end.getMonth() + 1} 月 ${end.getDate()} 日`
   return `${start.getFullYear()} 年 ${start.getMonth() + 1} 月 ${start.getDate()} 日 – ${tail}`
 })
+
+const periodTitle = computed(() =>
+  view.value === 'year' ? yearLabel.value : (view.value === 'month' ? monthLabel.value : weekLabel.value))
+const periodWord = computed(() =>
+  view.value === 'year' ? '本年' : (view.value === 'month' ? '本月' : '本周'))
+const reportWord = computed(() =>
+  view.value === 'year' ? '年报' : (view.value === 'month' ? '月报' : '周报'))
 
 const dayCounts = computed(() => {
   const counts = new Map<string, DayCount>()
@@ -124,9 +137,7 @@ function cellOf(date: Date): DayCell {
   return { key, day: date.getDate(), ...counts, isToday: key === today }
 }
 
-const cells = computed<(DayCell | null)[]>(() => {
-  const year = anchor.value.getFullYear()
-  const month = anchor.value.getMonth()
+function cellsOf(year: number, month: number): (DayCell | null)[] {
   const offset = (new Date(year, month, 1).getDay() + 6) % 7
   const days = new Date(year, month + 1, 0).getDate()
   const list: (DayCell | null)[] = []
@@ -136,7 +147,50 @@ const cells = computed<(DayCell | null)[]>(() => {
   }
   while (list.length % 7 !== 0) list.push(null)
   return list
+}
+
+const cells = computed<(DayCell | null)[]>(() =>
+  cellsOf(anchor.value.getFullYear(), anchor.value.getMonth()))
+
+interface YearMonth {
+  month: number
+  label: string
+  key: string
+  created: number
+  completed: number
+  dismissed: number
+  isCurrent: boolean
+}
+
+// 年视图按月汇总：不再铺 12 个日级月历，只保留每月的完成 / 新增 / 不用处理统计
+const yearMonths = computed<YearMonth[]>(() => {
+  const year = anchor.value.getFullYear()
+  const currentMonth = today.slice(0, 7)
+  const months = Array.from({ length: 12 }, (_, month): YearMonth => ({
+    month,
+    label: `${month + 1} 月`,
+    key: `${year}-${pad(month + 1)}`,
+    created: 0,
+    completed: 0,
+    dismissed: 0,
+    isCurrent: `${year}-${pad(month + 1)}` === currentMonth
+  }))
+  for (const [key, count] of dayCounts.value) {
+    if (!key.startsWith(`${year}-`)) continue
+    const index = Number(key.slice(5, 7)) - 1
+    if (index < 0 || index > 11) continue
+    months[index].created += count.created
+    months[index].completed += count.completed
+    months[index].dismissed += count.dismissed
+  }
+  return months
 })
+const yearMonthMax = computed(() =>
+  Math.max(1, ...yearMonths.value.map((month) => month.completed)))
+
+function monthBarWidth(month: YearMonth): number {
+  return Math.round((month.completed / yearMonthMax.value) * 100)
+}
 
 const weekDays = computed<DayCell[]>(() => {
   const start = startOfWeek(anchor.value)
@@ -156,9 +210,19 @@ function sumOf(days: (DayCell | null)[]): DayCount {
   return { created, completed, dismissed }
 }
 
-const summary = computed(() =>
-  view.value === 'month' ? sumOf(cells.value) : sumOf(weekDays.value))
-const summaryLabel = computed(() => (view.value === 'month' ? '本月' : '本周'))
+const summary = computed(() => {
+  if (view.value === 'year') {
+    return yearMonths.value.reduce<DayCount>((total, month) => ({
+      created: total.created + month.created,
+      completed: total.completed + month.completed,
+      dismissed: total.dismissed + month.dismissed
+    }), { created: 0, completed: 0, dismissed: 0 })
+  }
+  return view.value === 'month' ? sumOf(cells.value) : sumOf(weekDays.value)
+})
+const summaryLabel = computed(() => (view.value === 'year'
+  ? '本年'
+  : (view.value === 'month' ? '本月' : '本周')))
 
 const openCount = computed(() =>
   props.todos.filter((todo) => !todo.completed && !todo.dismissed).length)
@@ -181,10 +245,43 @@ const topProjects = computed(() =>
     .sort((a, b) => statusRank(b) - statusRank(a))
     .slice(0, 3))
 
-const trendPoints = computed(() =>
-  view.value === 'month'
+interface TrendPoint {
+  key: string
+  day: number
+  created: number
+  completed: number
+  dismissed: number
+}
+
+const trendPoints = computed<TrendPoint[]>(() => {
+  if (view.value === 'year') {
+    const year = anchor.value.getFullYear()
+    const totals = Array.from({ length: 12 }, () => ({ created: 0, completed: 0, dismissed: 0 }))
+    for (const [key, count] of dayCounts.value) {
+      if (!key.startsWith(`${year}-`)) continue
+      const month = Number(key.slice(5, 7)) - 1
+      if (month < 0 || month > 11) continue
+      totals[month].created += count.created
+      totals[month].completed += count.completed
+      totals[month].dismissed += count.dismissed
+    }
+    return totals.map((count, month) => ({
+      key: `${year}-${pad(month + 1)}`,
+      day: month + 1,
+      ...count
+    }))
+  }
+  const days = view.value === 'month'
     ? cells.value.filter((cell): cell is DayCell => cell !== null)
-    : weekDays.value)
+    : weekDays.value
+  return days.map((day) => ({
+    key: day.key,
+    day: day.day,
+    created: day.created,
+    completed: day.completed,
+    dismissed: day.dismissed
+  }))
+})
 const trendMax = computed(() => Math.max(1,
   ...trendPoints.value.flatMap((day) => [day.created, day.completed, day.dismissed])))
 
@@ -203,7 +300,8 @@ function linePoints(field: 'created' | 'completed' | 'dismissed'): string {
     .join(' ')
 }
 
-function trendLabel(day: DayCell, index: number): string {
+function trendLabel(day: TrendPoint, index: number): string {
+  if (view.value === 'year') return `${day.day}月`
   if (view.value === 'week') {
     const date = new Date(`${day.key}T00:00:00`)
     return `${date.getMonth() + 1}/${date.getDate()}`
@@ -214,13 +312,37 @@ function trendLabel(day: DayCell, index: number): string {
   return ''
 }
 
-const hoverDay = computed(() =>
-  trendPoints.value.find((day) => day.key === hoverKey.value) ?? null)
-const hoverLabel = computed(() => {
-  if (!hoverDay.value) return ''
-  const date = new Date(`${hoverDay.value.key}T00:00:00`)
+interface HoverInfo {
+  title: string
+  created: number
+  completed: number
+  dismissed: number
+}
+
+const hoverInfo = computed<HoverInfo | null>(() => {
+  const key = hoverKey.value
+  if (!key) return null
+  // 年视图的趋势点是月份（YYYY-MM），悬停时直接取月度合计
+  if (view.value === 'year' && key.length === 7) {
+    const point = trendPoints.value.find((item) => item.key === key)
+    if (!point) return null
+    return {
+      title: `${key.slice(0, 4)} 年 ${Number(key.slice(5, 7))} 月`,
+      created: point.created,
+      completed: point.completed,
+      dismissed: point.dismissed
+    }
+  }
+  const date = new Date(`${key}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return null
+  const counts = dayCounts.value.get(key)
   const weekday = WEEKDAYS[(date.getDay() + 6) % 7]
-  return `${date.getMonth() + 1} 月 ${date.getDate()} 日 · 周${weekday}`
+  return {
+    title: `${date.getMonth() + 1} 月 ${date.getDate()} 日 · 周${weekday}`,
+    created: counts?.created ?? 0,
+    completed: counts?.completed ?? 0,
+    dismissed: counts?.dismissed ?? 0
+  }
 })
 const hoverIndex = computed(() =>
   trendPoints.value.findIndex((day) => day.key === hoverKey.value))
@@ -312,6 +434,60 @@ function openDayMenu(event: MouseEvent, day: string): void {
   ])
 }
 
+// 年视图点月份标题或在月度趋势上点一下：切回该月的月视图，保留锚点里的“几号”
+function openMonth(month: number): void {
+  const year = anchor.value.getFullYear()
+  const lastDay = new Date(year, month + 1, 0).getDate()
+  const day = Math.min(anchor.value.getDate(), lastDay)
+  anchor.value = new Date(year, month, day)
+  view.value = 'month'
+}
+
+function openMonthKey(key: string): void {
+  const [year, month] = key.split('-').map(Number)
+  if (!year || !month) return
+  const lastDay = new Date(year, month, 0).getDate()
+  const day = Math.min(anchor.value.getDate(), lastDay)
+  anchor.value = new Date(year, month - 1, day)
+  view.value = 'month'
+}
+
+function openTrendPoint(key: string): void {
+  if (view.value === 'year') openMonthKey(key)
+  else detailKey.value = key
+}
+
+function openTrendMenu(event: MouseEvent, key: string): void {
+  if (view.value !== 'year') {
+    openDayMenu(event, key)
+    return
+  }
+  openContextMenu(event, [
+    { label: '查看该月', icon: 'calendar', onSelect: () => openMonthKey(key) },
+    {
+      label: '复制年月',
+      icon: 'copy',
+      onSelect: () => {
+        void copyText(key).then((ok) => show(ok ? '已复制年月' : '复制失败'))
+      }
+    }
+  ])
+}
+
+function openYearMonthMenu(event: MouseEvent, month: YearMonth): void {
+  openContextMenu(event, [
+    { label: '查看该月', icon: 'calendar', onSelect: () => openMonth(month.month) },
+    {
+      label: '复制统计',
+      icon: 'copy',
+      onSelect: () => {
+        const text = `${month.label}：新增 ${month.created}，完成 ${month.completed}，不用处理 ${month.dismissed}`
+        void copyText(text).then((ok) => show(ok ? '已复制月度统计' : '复制失败'))
+      }
+    }
+  ])
+}
+
 function openStatMenu(event: MouseEvent, stat: 'open' | 'urgent' | 'dismissed'): void {
   if (stat === 'open') {
     openContextMenu(event, [
@@ -359,6 +535,10 @@ function backfillTodo(): void {
 }
 
 function periodKeys(): { start: string; end: string } {
+  if (view.value === 'year') {
+    const year = anchor.value.getFullYear()
+    return { start: `${year}-01-01`, end: `${year}-12-31` }
+  }
   if (view.value === 'month') {
     const year = anchor.value.getFullYear()
     const month = anchor.value.getMonth()
@@ -418,7 +598,7 @@ function openTodoDetail(todo: Todo): void {
       >
         <header class="mb-2 flex flex-wrap items-center gap-1">
           <h2 class="text-[13px] font-semibold tracking-[-0.01em]">
-            {{ view === 'month' ? monthLabel : weekLabel }}
+            {{ periodTitle }}
           </h2>
           <div class="ml-auto flex items-center gap-1">
             <div class="flex rounded-full bg-black/[0.04] p-0.5 dark:bg-white/[0.08]">
@@ -440,6 +620,15 @@ function openTodoDetail(todo: Todo): void {
                 aria-label="按周查看"
                 @click="view = 'week'"
               >周</button>
+              <button
+                type="button"
+                class="min-h-8 rounded-full px-2.5 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/25"
+                :class="view === 'year'
+                  ? 'bg-white text-[#1d1d1f] shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:bg-white/[0.14] dark:text-[#f5f5f7]'
+                  : 'text-[#6e6e73] hover:text-[#1d1d1f] dark:text-[#98989d] dark:hover:text-[#f5f5f7]'"
+                aria-label="按年查看"
+                @click="view = 'year'"
+              >年</button>
             </div>
             <Button variant="ghost" size="icon" aria-label="上一页" title="上一页" @click="shiftPeriod(-1)">
               <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -457,14 +646,17 @@ function openTodoDetail(todo: Todo): void {
               size="sm"
               class="ws-report-save px-2"
               :disabled="reporting"
-              :title="`用 AI 将${view === 'month' ? '本月' : '本周'}的待办、项目与笔记汇总成报告笔记`"
-              :aria-label="`用 AI 生成${view === 'month' ? '月报' : '周报'}`"
+              :title="`用 AI 将${periodWord}的待办、项目与笔记汇总成报告笔记`"
+              :aria-label="`用 AI 生成${reportWord}`"
               @click="saveReport"
-            >{{ reporting ? 'AI 生成中…' : (view === 'month' ? 'AI 月报' : 'AI 周报') }}</Button>
+            >{{ reporting ? 'AI 生成中…' : `AI ${reportWord}` }}</Button>
           </div>
         </header>
 
-        <div class="grid grid-cols-7 gap-1 text-center text-[10px] text-[#8e8e93] dark:text-[#98989d]">
+        <div
+          v-if="view !== 'year'"
+          class="grid grid-cols-7 gap-1 text-center text-[10px] text-[#8e8e93] dark:text-[#98989d]"
+        >
           <span v-for="weekday in WEEKDAYS" :key="weekday" class="py-0.5">{{ weekday }}</span>
         </div>
 
@@ -507,7 +699,7 @@ function openTodoDetail(todo: Todo): void {
           </template>
         </div>
 
-        <div v-else class="ws-week mt-1 grid grid-cols-7 gap-1">
+        <div v-else-if="view === 'week'" class="ws-week mt-1 grid grid-cols-7 gap-1">
           <div
             v-for="cell in weekDays"
             :key="cell.key"
@@ -544,9 +736,52 @@ function openTodoDetail(todo: Todo): void {
           </div>
         </div>
 
+        <div
+          v-else
+          class="ws-year mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4"
+        >
+          <button
+            v-for="month in yearMonths"
+            :key="month.key"
+            type="button"
+            class="ws-year-month group flex flex-col rounded-xl border border-black/[0.05] bg-black/[0.02] px-3 py-2.5 text-left transition-colors duration-150 hover:bg-black/[0.05] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/25 dark:border-white/[0.06] dark:bg-white/[0.04] dark:hover:bg-white/[0.07]"
+            :class="month.isCurrent ? 'border-[#007AFF]/35 dark:border-[#64B5FF]/35' : ''"
+            :aria-label="`查看 ${month.label}的月视图`"
+            :title="`${month.label}：新增 ${month.created}，完成 ${month.completed}，不用处理 ${month.dismissed}`"
+            @click="openMonth(month.month)"
+            @contextmenu.prevent.stop="openYearMonthMenu($event, month)"
+          >
+            <span class="flex items-baseline gap-1.5">
+              <span class="text-[12px] font-medium">{{ month.label }}</span>
+              <span
+                v-if="month.isCurrent"
+                class="rounded-full bg-[#007AFF]/[0.10] px-1.5 py-px text-[9px] font-medium text-[#007AFF] dark:bg-[#0A84FF]/[0.18] dark:text-[#64B5FF]"
+              >本月</span>
+              <span class="ml-auto text-[10px] text-[#6e6e73] dark:text-[#98989d]">完成</span>
+            </span>
+            <span class="mt-1 flex items-baseline gap-1">
+              <b
+                class="text-[24px] font-semibold leading-none tabular-nums"
+                :class="month.completed ? '' : 'text-[#8e8e93] dark:text-[#98989d]'"
+              >{{ month.completed }}</b>
+              <span class="text-[10px] text-[#6e6e73] dark:text-[#98989d]">条</span>
+            </span>
+            <span class="mt-1.5 flex items-center gap-2 text-[10px] tabular-nums text-[#6e6e73] dark:text-[#98989d]">
+              <span class="text-[#007AFF] dark:text-[#64B5FF]">+{{ month.created }}</span>
+              <span class="text-[#8e8e93] dark:text-[#98989d]">−{{ month.dismissed }}</span>
+            </span>
+            <span class="mt-2 block h-1 overflow-hidden rounded-full bg-black/[0.05] dark:bg-white/[0.08]">
+              <span
+                class="block h-full rounded-full bg-[#34C759] transition-[width] duration-300 dark:bg-[#30D158]"
+                :style="{ width: `${monthBarWidth(month)}%` }"
+              ></span>
+            </span>
+          </button>
+        </div>
+
         <div class="ws-trend mt-3 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
           <div class="flex items-center gap-2">
-            <span class="text-[11px] text-[#6e6e73] dark:text-[#98989d]">每日趋势</span>
+            <span class="text-[11px] text-[#6e6e73] dark:text-[#98989d]">{{ view === 'year' ? '月度趋势' : '每日趋势' }}</span>
             <div class="ml-auto flex items-center gap-3 text-[10px] text-[#6e6e73] dark:text-[#98989d]">
               <span class="flex items-center gap-1">
                 <i class="h-1.5 w-1.5 rounded-full bg-[#007AFF] dark:bg-[#64B5FF]" aria-hidden="true"></i>新增
@@ -628,11 +863,12 @@ function openTodoDetail(todo: Todo): void {
             <span
               v-for="(day, index) in trendPoints"
               :key="`hit-${day.key}`"
-              class="ws-trend-hit absolute inset-y-0 -translate-x-1/2"
+              class="ws-trend-hit absolute inset-y-0 -translate-x-1/2 cursor-pointer"
               :style="{ left: `${pointX(index)}%`, width: `${92 / Math.max(1, trendPoints.length - 1)}%` }"
               @mouseenter="showTip(day.key, $event)"
               @mouseleave="clearTip"
-              @contextmenu.prevent.stop="openDayMenu($event, day.key)"
+              @click="openTrendPoint(day.key)"
+              @contextmenu.prevent.stop="openTrendMenu($event, day.key)"
             ></span>
           </div>
           <div class="mt-1 flex items-center justify-between text-[9px] tabular-nums text-[#8e8e93] dark:text-[#98989d]">
@@ -648,15 +884,15 @@ function openTodoDetail(todo: Todo): void {
         </footer>
 
         <div
-          v-if="hoverDay"
+          v-if="hoverInfo"
           class="ws-calendar-tip pointer-events-none absolute z-20 w-[200px] rounded-xl border border-black/[0.06] bg-white/95 px-3 py-2 text-[11px] shadow-[0_8px_24px_rgba(0,0,0,0.12)] backdrop-blur dark:border-white/[0.10] dark:bg-[#2c2c2e]/95"
           :style="{ left: `${tipLeft}px`, top: `${tipTop}px` }"
         >
-          <p class="font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]">{{ hoverLabel }}</p>
+          <p class="font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]">{{ hoverInfo.title }}</p>
           <p class="mt-1 flex items-center gap-3 tabular-nums">
-            <span class="text-[#007AFF] dark:text-[#64B5FF]">新增 {{ hoverDay.created }}</span>
-            <span class="text-[#34C759] dark:text-[#30D158]">完成 {{ hoverDay.completed }}</span>
-            <span class="text-[#8e8e93] dark:text-[#98989d]">不用处理 {{ hoverDay.dismissed }}</span>
+            <span class="text-[#007AFF] dark:text-[#64B5FF]">新增 {{ hoverInfo.created }}</span>
+            <span class="text-[#34C759] dark:text-[#30D158]">完成 {{ hoverInfo.completed }}</span>
+            <span class="text-[#8e8e93] dark:text-[#98989d]">不用处理 {{ hoverInfo.dismissed }}</span>
           </p>
         </div>
       </div>

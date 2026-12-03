@@ -44,6 +44,7 @@ import Select from '../components/ui/Select.vue'
 import SearchSelect from '../components/ui/SearchSelect.vue'
 
 type StatusFilter = 'ALL' | 'OPEN' | 'DONE' | 'DISMISSED'
+type SourceFilter = 'ALL' | 'USER' | 'AGENT'
 type SortField = 'created' | 'completed' | 'due' | 'priority'
 type SortDirection = 'desc' | 'asc'
 type TodoViewMode = 'grouped' | 'flat'
@@ -54,6 +55,7 @@ interface FilterState {
   keyword: string
   status: StatusFilter
   priority: Priority | ''
+  source: SourceFilter
   project: string | null
   module: string | null
   projectStatus: string
@@ -106,6 +108,7 @@ const todosTarget = takeTodosTarget()
 const status = ref<StatusFilter>(todosTarget?.todo ? 'ALL' : (todosTarget?.status ?? 'OPEN'))
 const anyStatus = ref(Boolean(todosTarget?.anyStatus))
 const priority = ref<Priority | ''>('')
+const source = ref<SourceFilter>(todosTarget?.source ?? 'ALL')
 const statusModel = computed({
   get: () => status.value,
   set: (value: string) => { status.value = value as StatusFilter }
@@ -113,6 +116,10 @@ const statusModel = computed({
 const priorityModel = computed({
   get: () => priority.value,
   set: (value: string) => { priority.value = value as Priority | '' }
+})
+const sourceModel = computed({
+  get: () => source.value,
+  set: (value: string) => { source.value = value as SourceFilter }
 })
 const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: 'ALL', label: '全部' },
@@ -125,6 +132,11 @@ const PRIORITY_OPTIONS: { value: Priority | ''; label: string }[] = [
   { value: 'HIGH', label: '高' },
   { value: 'MEDIUM', label: '中' },
   { value: 'LOW', label: '低' }
+]
+const SOURCE_OPTIONS: { value: SourceFilter; label: string }[] = [
+  { value: 'ALL', label: '全部' },
+  { value: 'USER', label: '人工' },
+  { value: 'AGENT', label: 'Agent' }
 ]
 function dueRangeFor(filter: DueFilter): { from: string; to: string } {
   const today = todayString()
@@ -245,7 +257,8 @@ const collapsedModules = ref<Set<string>>(new Set())
 
 const hasFilters = computed(() =>
   keyword.value.trim() !== '' || (status.value !== 'ALL' && status.value !== 'OPEN')
-  || priority.value !== '' || activeProject.value !== null || projectStatus.value !== ''
+  || priority.value !== '' || source.value !== 'ALL'
+  || activeProject.value !== null || projectStatus.value !== ''
   || urgentOnly.value || createdFrom.value !== ''
   || createdTo.value !== '' || completedFrom.value !== '' || completedTo.value !== ''
   || dismissedFrom.value !== '' || dismissedTo.value !== ''
@@ -259,12 +272,13 @@ const hasTimeFilters = computed(() =>
   || hasDueFilter.value)
 const showEmptyGroups = computed(() =>
   status.value === 'OPEN' && activeProject.value === null && projectStatus.value === ''
-  && keyword.value.trim() === '' && priority.value === ''
+  && keyword.value.trim() === '' && priority.value === '' && source.value === 'ALL'
   && !urgentOnly.value && !hasTimeFilters.value)
 const currentFilterState = computed<FilterState>(() => ({
   keyword: keyword.value,
   status: status.value,
   priority: priority.value,
+  source: source.value,
   project: activeProject.value,
   module: activeModule.value,
   projectStatus: projectStatus.value,
@@ -281,6 +295,7 @@ const activeView = computed(() => urgentOnly.value ? null : (savedViews.value.fi
   (view) => filtersEqual(view.filters, currentFilterState.value)) ?? null))
 const hasNonKeywordFilters = computed(() =>
   (status.value !== 'ALL' && status.value !== 'OPEN') || priority.value !== ''
+  || source.value !== 'ALL'
   || activeProject.value !== null || projectStatus.value !== '' || urgentOnly.value
   || hasTimeFilters.value)
 const timeFilterTitle = computed(() => {
@@ -368,6 +383,7 @@ const visibleItems = computed(() => {
       if (!terms.every((term) => haystack.includes(term))) return false
     }
     if (priority.value && todo.priority !== priority.value) return false
+    if (source.value !== 'ALL' && (todo.source ?? 'USER') !== source.value) return false
     if (urgentOnly.value && !isUrgent(todo)) return false
     if (!matchesDueRange(todo)) return false
     if (projectStatus.value
@@ -537,6 +553,7 @@ function clearAllFilters(): void {
   keyword.value = ''
   status.value = 'OPEN'
   priority.value = ''
+  source.value = 'ALL'
   urgentOnly.value = false
   createdFrom.value = ''
   createdTo.value = ''
@@ -566,6 +583,8 @@ function loadSavedViews(): SavedView[] {
             || filters.status === 'DISMISSED' ? filters.status : 'OPEN',
           priority: filters.priority === 'HIGH' || filters.priority === 'MEDIUM'
             || filters.priority === 'LOW' ? filters.priority : '',
+          source: filters.source === 'USER' || filters.source === 'AGENT'
+            ? filters.source : 'ALL',
           project: typeof filters.project === 'string' ? filters.project : null,
           module: typeof filters.project === 'string' && typeof filters.module === 'string'
             ? filters.module : null,
@@ -593,7 +612,8 @@ function persistViews(): void {
 
 function filtersEqual(left: FilterState, right: FilterState): boolean {
   return left.keyword === right.keyword && left.status === right.status
-    && left.priority === right.priority && left.project === right.project
+    && left.priority === right.priority && left.source === right.source
+    && left.project === right.project
     && left.module === right.module && left.projectStatus === right.projectStatus
     && left.createdFrom === right.createdFrom
     && left.createdTo === right.createdTo && left.completedFrom === right.completedFrom
@@ -607,6 +627,7 @@ function applyView(view: SavedView): void {
   keyword.value = view.filters.keyword
   status.value = view.filters.status
   priority.value = view.filters.priority
+  source.value = view.filters.source
   urgentOnly.value = false
   activeProject.value = view.filters.project
   activeModule.value = view.filters.module
@@ -2780,6 +2801,14 @@ onUnmounted(() => {
           :active="priority !== ''"
           aria-label="按优先级筛选"
           class="w-[132px] shrink-0"
+        />
+        <SearchSelect
+          v-model="sourceModel"
+          :options="SOURCE_OPTIONS"
+          label="来源"
+          :active="source !== 'ALL'"
+          aria-label="按记录来源筛选"
+          class="w-[124px] shrink-0"
         />
         <button
           v-if="urgentOnly"

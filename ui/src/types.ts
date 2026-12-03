@@ -138,7 +138,7 @@ export interface NoteTemplateResponse {
 }
 
 export interface ReportPayload {
-  view: 'month' | 'week'
+  view: 'month' | 'week' | 'year'
   start: string
   end: string
 }

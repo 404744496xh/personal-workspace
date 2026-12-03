@@ -38,17 +38,18 @@ public class ReportService {
     // 历史结构化回顾已下线，但仍要从 AI 报告素材中排除
     private static final Pattern REPORT_TITLE = Pattern.compile(
         "^(?:\\d{4} 年 \\d{1,2} 月工作月报|\\d{4}-\\d{2}-\\d{2} ~ \\d{4}-\\d{2}-\\d{2} 工作周报"
-            + "|\\d{4} 年 \\d{1,2} 月工作回顾|\\d{4}-\\d{2}-\\d{2} ~ \\d{4}-\\d{2}-\\d{2} 工作回顾)$");
+            + "|\\d{4} 年工作年报|\\d{4} 年 \\d{1,2} 月工作回顾"
+            + "|\\d{4}-\\d{2}-\\d{2} ~ \\d{4}-\\d{2}-\\d{2} 工作回顾)$");
 
     private static final String SETTINGS_CONFIG_MAP = "personal-workspace-config";
     private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
     private static final String BASE_SYSTEM_PROMPT = """
-        你是软件研发团队的工作汇报助手。请根据用户提供的真实工作数据，写一份可以直接发给直属上级或项目群的中文周报/月报正文。
+        你是软件研发团队的工作汇报助手。请根据用户提供的真实工作数据，写一份可以直接发给直属上级或项目群的中文周报/月报/年报正文。
         必须遵守的规则：
         1. 只使用提供的数据。不要虚构项目、数字、人名、截止时间、动作或结论；没有数据支撑的内容直接省略或写「待补充」，不要用空话填充。
         2. 严格按 <template> 中的结构撰写正文；模板里的写作提示只用于指导内容，不要原样输出，也不要输出模板说明。
-        3. 周报使用「本周 / 下周」，月报使用「本月 / 下月」。正文不要输出一级标题，也不要使用代码围栏。
+        3. 周报使用「本周 / 下周」，月报使用「本月 / 下月」，年报使用「本年 / 明年」。正文不要输出一级标题，也不要使用代码围栏。
         4. Markdown 表格最多 4 列，确保能正常渲染。
         """;
 
@@ -90,8 +91,8 @@ public class ReportService {
 
     public Mono<ReportResponse> generate(String owner, ReportRequest request) {
         var view = request == null || request.view() == null ? "" : request.view().trim();
-        if (!view.equals("month") && !view.equals("week")) {
-            throw ApiException.badRequest("view 只能是 month 或 week");
+        if (!view.equals("month") && !view.equals("week") && !view.equals("year")) {
+            throw ApiException.badRequest("view 只能是 month、week 或 year");
         }
         var start = parseDate(request.start(), "开始日期");
         var end = parseDate(request.end(), "结束日期");
@@ -151,6 +152,9 @@ public class ReportService {
     }
 
     private static String titleOf(String view, LocalDate start, LocalDate end) {
+        if (view.equals("year")) {
+            return start.getYear() + " 年工作年报";
+        }
         if (view.equals("month")) {
             return start.getYear() + " 年 " + start.getMonthValue() + " 月工作月报";
         }
@@ -228,7 +232,8 @@ public class ReportService {
 
         var builder = new StringBuilder();
         builder.append("统计周期：").append(start).append(" 至 ").append(end)
-            .append("（").append(view.equals("month") ? "月报" : "周报")
+            .append("（").append(view.equals("year") ? "年报"
+                : (view.equals("month") ? "月报" : "周报"))
             .append("，共 ").append(ChronoUnit.DAYS.between(start, end) + 1).append(" 天）\n")
             .append("生成日期：").append(LocalDate.now(ZONE)).append("\n")
             .append("统计口径：新增按创建时间；完成按完成时间；不用处理按标记时间（缺失时按创建时间）。\n")

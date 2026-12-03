@@ -39,7 +39,7 @@ spec:
           help: 只保存在 Halo 后台插件设置里，仅在服务端调用时使用；留空则关闭 AI 识别。
         - $formkit: textarea
           name: reportTemplate
-          label: 周报 / 月报结构模板
+          label: 周报 / 月报 / 年报结构模板
           help: 用 Markdown 标题定义报告结构，可写每节要点与写作要求。留空使用内置研发模板。
           rows: 16
           value: |

@@ -37,6 +37,7 @@ export interface TodosTarget {
   project?: string
   module?: string
   status?: 'ALL' | 'OPEN' | 'DONE' | 'DISMISSED'
+  source?: 'ALL' | 'USER' | 'AGENT'
   // 配合 status 'ALL' 时连不用处理一起显示，用于日历「新增」分组跳转，用户改状态后自动失效
   anyStatus?: boolean
   urgent?: boolean
