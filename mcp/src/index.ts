@@ -265,8 +265,9 @@ server.registerTool(
       '请改用 update_todo 补充已有待办。project 传项目 name 或标题，不传即未分类；' +
       'module 不存在时会自动加入项目。待办会记录项目当前状态快照；priority 默认 MEDIUM。',
     inputSchema: {
-      title: z.string().min(1).max(200).describe('完成的工作，写“做成了什么”'),
-      detail: z.string().max(5000).optional().describe('改动点、验证结果与 commit'),
+      title: z.string().min(1).max(200).describe('中文一句话，写“业务上做成了什么”'),
+      detail: z.string().max(5000).optional()
+        .describe('业务变化 + 一句验证结果，简短中文；不要写文件路径、方法名或提交状态'),
       priority: z.enum(priorityEnum).optional().default('MEDIUM'),
       project: z.string().max(200).optional().describe('项目 name 或标题，通常传当前仓库项目'),
       module: z.string().max(32).optional(),
