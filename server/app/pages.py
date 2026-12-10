@@ -25,39 +25,28 @@ def ui_dist_dir() -> Path:
 
 _AUTH_CSS = """
     :root {
-      color-scheme: light dark;
-      --bg: #f6f6f4;
-      --glow-1: rgb(13 148 136 / 0.20);
-      --glow-2: rgb(16 185 129 / 0.16);
-      --card: rgb(255 255 255 / 0.82);
-      --card-border: rgb(0 0 0 / 0.07);
-      --text: #17171a;
-      --muted: #6f6f78;
-      --field: rgb(255 255 255 / 0.75);
-      --field-border: rgb(0 0 0 / 0.10);
-      --ring: rgb(15 118 110 / 0.22);
-      --accent: #0f766e;
-      --accent-2: #0d9488;
-      --danger: #dc2626;
-      --shadow: 0 24px 60px -20px rgb(23 23 26 / 0.25);
+      color-scheme: light;
+      --bg: light-dark(#f6f6f4, #09090b);
+      --glow-1: light-dark(rgb(13 148 136 / 0.20), rgb(13 148 136 / 0.22));
+      --glow-2: light-dark(rgb(16 185 129 / 0.16), rgb(16 185 129 / 0.18));
+      --card: light-dark(rgb(255 255 255 / 0.82), rgb(20 20 23 / 0.78));
+      --card-border: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.08));
+      --text: light-dark(#17171a, #f4f4f5);
+      --muted: light-dark(#6f6f78, #a1a1aa);
+      --field: light-dark(rgb(255 255 255 / 0.75), rgb(255 255 255 / 0.04));
+      --field-border: light-dark(rgb(0 0 0 / 0.10), rgb(255 255 255 / 0.12));
+      --ring: light-dark(rgb(15 118 110 / 0.22), rgb(45 212 191 / 0.28));
+      --accent: light-dark(#0f766e, #2dd4bf);
+      --accent-2: light-dark(#0d9488, #34d399);
+      --danger: light-dark(#dc2626, #f87171);
+      --grid-line: light-dark(rgb(0 0 0 / 0.035), rgb(255 255 255 / 0.04));
+      --shadow-color: light-dark(rgb(23 23 26 / 0.25), rgb(0 0 0 / 0.8));
+      --shadow: 0 24px 60px -20px var(--shadow-color);
     }
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
     @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #09090b;
-        --glow-1: rgb(13 148 136 / 0.22);
-        --glow-2: rgb(16 185 129 / 0.18);
-        --card: rgb(20 20 23 / 0.78);
-        --card-border: rgb(255 255 255 / 0.08);
-        --text: #f4f4f5;
-        --muted: #a1a1aa;
-        --field: rgb(255 255 255 / 0.04);
-        --field-border: rgb(255 255 255 / 0.12);
-        --ring: rgb(45 212 191 / 0.28);
-        --accent: #2dd4bf;
-        --accent-2: #34d399;
-        --danger: #f87171;
-        --shadow: 0 30px 70px -24px rgb(0 0 0 / 0.8);
-      }
+      :root:not([data-theme="light"]) { color-scheme: dark; }
     }
     * { box-sizing: border-box; }
     html, body { height: 100%; }
@@ -83,18 +72,16 @@ _AUTH_CSS = """
     .grid {
       position: fixed; inset: 0; pointer-events: none;
       background-image:
-        linear-gradient(to right, rgb(0 0 0 / 0.035) 1px, transparent 1px),
-        linear-gradient(to bottom, rgb(0 0 0 / 0.035) 1px, transparent 1px);
+        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
       background-size: 56px 56px;
       mask-image: radial-gradient(circle at 50% 45%, black, transparent 72%);
     }
-    @media (prefers-color-scheme: dark) {
-      .grid {
-        background-image:
-          linear-gradient(to right, rgb(255 255 255 / 0.04) 1px, transparent 1px),
-          linear-gradient(to bottom, rgb(255 255 255 / 0.04) 1px, transparent 1px);
-      }
-    }
+    .theme-toggle { position: fixed; top: 16px; right: 16px; z-index: 5; width: 36px; height: 36px;
+      display: grid; place-items: center; border: 1px solid var(--card-border); border-radius: 10px;
+      background: var(--card); color: var(--muted); cursor: pointer; backdrop-filter: blur(10px); }
+    .theme-toggle:hover { color: var(--text); }
+    .theme-toggle svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.6; }
     main {
       position: relative; width: min(392px, 100%); padding: 36px 32px 30px;
       border-radius: 24px; background: var(--card); border: 1px solid var(--card-border);
@@ -208,6 +195,29 @@ _PASSWORD_SCRIPT = """
       toggle.setAttribute('aria-label', visible ? '显示密码' : '隐藏密码');
       input.focus();
     });
+
+    const SUN_ICON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>';
+    const MOON_ICON = '<svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>';
+    function preferredTheme() {
+      const explicit = document.documentElement.dataset.theme;
+      if (explicit) return explicit;
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    function updateThemeIcon() {
+      const button = document.getElementById('theme-toggle');
+      if (!button) return;
+      const dark = preferredTheme() === 'dark';
+      button.innerHTML = dark ? SUN_ICON : MOON_ICON;
+      button.title = dark ? '切换到浅色模式' : '切换到深色模式';
+    }
+    function toggleTheme() {
+      const next = preferredTheme() === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem('ws-theme', next); } catch {}
+      updateThemeIcon();
+    }
+    updateThemeIcon();
+    document.getElementById('theme-toggle').addEventListener('click', toggleTheme);
 """
 
 
@@ -224,10 +234,14 @@ def _login_page(next_path: str, error: str = "", username: str = "") -> str:
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>登录 · 个人工作台</title>
+  <script>try{{var t=localStorage.getItem("ws-theme");if(t)document.documentElement.dataset.theme=t}}catch(e){{}}</script>
   <style>{_AUTH_CSS}</style>
 </head>
 <body>
   <div class="grid"></div>
+    <button class="theme-toggle" id="theme-toggle" aria-label="切换深浅模式" title="切换深浅模式">
+      <svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
+    </button>
   <main>
     <div class="brand">
       {_MARK}
@@ -266,10 +280,14 @@ def _register_page(error: str = "", username: str = "", display_name: str = "") 
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>注册 · 个人工作台</title>
+  <script>try{{var t=localStorage.getItem("ws-theme");if(t)document.documentElement.dataset.theme=t}}catch(e){{}}</script>
   <style>{_AUTH_CSS}</style>
 </head>
 <body>
   <div class="grid"></div>
+    <button class="theme-toggle" id="theme-toggle" aria-label="切换深浅模式" title="切换深浅模式">
+      <svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
+    </button>
   <main>
     <div class="brand">
       {_MARK}

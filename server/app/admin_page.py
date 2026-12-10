@@ -14,23 +14,29 @@ router = APIRouter()
 
 _CSS = """
 :root {
-  color-scheme: light dark;
-  --bg: #f5f7f8; --card: #ffffff; --card-2: #f1f4f6;
-  --border: #e2e8f0; --text: #0f172a; --muted: #64748b; --soft: #94a3b8;
-  --accent: #0f766e; --accent-weak: rgb(15 118 110 / 0.10);
-  --ok: #16a34a; --warn: #d97706; --err: #dc2626; --info: #0d9488;
-  --code: #f1f5f9; --shadow: 0 1px 2px rgb(15 23 42 / 0.06);
-  --overlay: rgb(15 23 42 / 0.45);
+  color-scheme: light;
+  --bg: light-dark(#f5f7f8, #0a0f10);
+  --card: light-dark(#ffffff, #11171a);
+  --card-2: light-dark(#f1f4f6, #161e21);
+  --border: light-dark(#e2e8f0, #243034);
+  --text: light-dark(#0f172a, #f1f5f9);
+  --muted: light-dark(#64748b, #94a3b8);
+  --soft: light-dark(#94a3b8, #64748b);
+  --accent: light-dark(#0f766e, #2dd4bf);
+  --accent-weak: light-dark(rgb(15 118 110 / 0.10), rgb(45 212 191 / 0.16));
+  --ok: light-dark(#16a34a, #4ade80);
+  --warn: light-dark(#d97706, #fbbf24);
+  --err: light-dark(#dc2626, #f87171);
+  --info: light-dark(#0d9488, #5eead4);
+  --code: light-dark(#f1f5f9, #0d1214);
+  --shadow-color: light-dark(rgb(15 23 42 / 0.06), rgb(0 0 0 / 0.5));
+  --shadow: 0 1px 2px var(--shadow-color);
+  --overlay: light-dark(rgb(15 23 42 / 0.45), rgb(0 0 0 / 0.6));
 }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0a0f10; --card: #11171a; --card-2: #161e21;
-    --border: #243034; --text: #f1f5f9; --muted: #94a3b8; --soft: #64748b;
-    --accent: #2dd4bf; --accent-weak: rgb(45 212 191 / 0.16);
-    --ok: #4ade80; --warn: #fbbf24; --err: #f87171; --info: #5eead4;
-    --code: #0d1214; --shadow: 0 1px 2px rgb(0 0 0 / 0.5);
-    --overlay: rgb(0 0 0 / 0.6);
-  }
+  :root:not([data-theme="light"]) { color-scheme: dark; }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -347,6 +353,7 @@ _HTML = """<!doctype html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>管理后台 · 个人工作台</title>
+  <script>try{var t=localStorage.getItem("ws-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
   <style>__CSS__</style>
 </head>
 <body>
@@ -387,6 +394,9 @@ _HTML = """<!doctype html>
           <p id="page-sub">账号、角色与停用状态</p>
         </div>
         <div class="spacer"></div>
+        <button class="icon-btn" id="theme-toggle" title="切换深浅模式" aria-label="切换深浅模式">
+          <svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
+        </button>
         <span class="chip"><span class="dot"></span>服务正常</span>
       </header>
 
@@ -624,6 +634,31 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+
+const SUN_ICON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/>'
+  + '<path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>';
+const MOON_ICON = '<svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>';
+
+function preferredTheme() {
+  const explicit = document.documentElement.dataset.theme;
+  if (explicit) return explicit;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function updateThemeIcon() {
+  const dark = preferredTheme() === 'dark';
+  const button = $('theme-toggle');
+  if (!button) return;
+  button.innerHTML = dark ? SUN_ICON : MOON_ICON;
+  button.title = dark ? '切换到浅色模式' : '切换到深色模式';
+}
+
+function toggleTheme() {
+  const next = preferredTheme() === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('ws-theme', next); } catch {}
+  updateThemeIcon();
+}
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[c]));
@@ -1065,6 +1100,12 @@ document.addEventListener('DOMContentLoaded', () => {
     $('call-method').value = item.method;
     $('call-path').value = item.path;
     $('call-body').value = item.body || '';
+  });
+
+  updateThemeIcon();
+  $('theme-toggle').addEventListener('click', toggleTheme);
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (!document.documentElement.dataset.theme) updateThemeIcon();
   });
 
   switchTab('users');
