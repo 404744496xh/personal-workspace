@@ -4,7 +4,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import current_owner
 from app.api.views import project_view
 from app.db import get_session
+from app.schemas.agents import ProjectAgentsRequest, ProjectAgentsView
 from app.schemas.project import ModuleRenameRequest, ProjectUpsertRequest, ProjectView
+from app.services import agents as agents_service
 from app.services import projects as service
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -57,3 +59,26 @@ async def delete_project(
 ) -> Response:
     await service.delete_project(session, owner, name)
     return Response(status_code=204)
+
+
+@router.get("/{name}/agents", response_model=ProjectAgentsView)
+async def get_agents(
+    name: str,
+    owner: str = Depends(current_owner),
+    session: AsyncSession = Depends(get_session),
+) -> ProjectAgentsView:
+    return ProjectAgentsView(
+        **await agents_service.get_agents(session, owner, name)
+    )
+
+
+@router.put("/{name}/agents", response_model=ProjectAgentsView)
+async def save_agents(
+    name: str,
+    payload: ProjectAgentsRequest,
+    owner: str = Depends(current_owner),
+    session: AsyncSession = Depends(get_session),
+) -> ProjectAgentsView:
+    return ProjectAgentsView(
+        **await agents_service.save_agents(session, owner, name, payload.content)
+    )

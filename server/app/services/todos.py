@@ -17,7 +17,10 @@ from app.db import parse_iso_datetime, utcnow
 from app.models.project import Project
 from app.models.todo import Todo
 from app.schemas.todo import TodoUpsertRequest
+from app.services.changes import append_change
+from app.services.notes import remove_todo_refs
 from app.services.projects import normalize_source, trim_to_null
+from app.services.serializers import todo_view
 from app.services.status import status_of
 
 RECURRENCE_VALUES = {"NONE", "DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
@@ -208,6 +211,7 @@ async def create_todo(
     session.add(todo)
     await session.commit()
     await session.refresh(todo)
+    await _log_change(session, todo)
     return todo
 
 
@@ -236,6 +240,7 @@ async def update_todo(
         await _remove_generated_next(session, todo)
 
     await session.refresh(todo)
+    await _log_change(session, todo)
     return todo
 
 
@@ -243,6 +248,18 @@ async def delete_todo(session: AsyncSession, owner: str, name: str) -> None:
     todo = await get_todo(session, owner, name)
     await session.delete(todo)
     await session.commit()
+    await remove_todo_refs(session, owner, name)
+    await append_change(session, owner, "todo", name, deleted=True)
+
+
+async def _log_change(session: AsyncSession, todo: Todo) -> None:
+    await append_change(
+        session,
+        todo.owner,
+        "todo",
+        todo.name,
+        payload=todo_view(todo).model_dump(by_alias=True),
+    )
 
 
 def next_due_date(due_date: str, recurrence: str) -> str | None:
@@ -320,6 +337,8 @@ async def _create_next_occurrence(session: AsyncSession, source: Todo) -> None:
     )
     session.add(next_todo)
     await session.commit()
+    await session.refresh(next_todo)
+    await _log_change(session, next_todo)
 
 
 async def _remove_generated_next(session: AsyncSession, source: Todo) -> None:

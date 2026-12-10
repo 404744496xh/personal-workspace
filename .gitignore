@@ -9,6 +9,11 @@
 
 # Python
 server/.venv/
+server/.env
+server/*.db
+server/*.log
+server/cookies.txt
+server/data/
 __pycache__/
 *.py[cod]
 .pytest_cache/

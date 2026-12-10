@@ -13,11 +13,13 @@ PREFIX = "/apis/api.workspace.halo.run/v1alpha1"
 
 
 @pytest.fixture
-async def app():
+async def app(tmp_path):
     settings = Settings(
         database_url="sqlite+aiosqlite://",
         workspace_token=TOKEN,
         workspace_owner=OWNER,
+        data_dir=str(tmp_path / "data"),
+        auto_report_enabled=False,
     )
     application = create_app(settings)
     # 内存 SQLite 必须复用同一个连接，否则每个连接看到的是不同的空库

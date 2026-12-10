@@ -27,3 +27,16 @@ def todo_payload(**overrides):
     }
     payload.update(overrides)
     return payload
+
+
+def note_payload(**overrides):
+    payload = {
+        "title": "文档",
+        "content": "正文",
+        "tags": [],
+        "project": None,
+        "module": None,
+        "todos": [],
+    }
+    payload.update(overrides)
+    return payload

@@ -13,6 +13,8 @@ from app.db import isoformat, utcnow
 from app.models.project import Project
 from app.models.todo import Todo
 from app.schemas.project import ProjectUpsertRequest
+from app.services.changes import append_change
+from app.services.serializers import project_view
 from app.services.status import (
     apply_status,
     ensure_status_history,
@@ -20,6 +22,7 @@ from app.services.status import (
     normalize_status_history,
     status_of,
 )
+from app.services.text import normalize_source
 
 
 def normalize_modules(modules: list[str] | None) -> list[str]:
@@ -64,10 +67,6 @@ def trim_to_null(value: str | None) -> str | None:
     return trimmed or None
 
 
-def normalize_source(value: str | None) -> str:
-    return "AGENT" if (value or "").strip().upper() == "AGENT" else "USER"
-
-
 async def list_projects(session: AsyncSession, owner: str) -> list[Project]:
     result = await session.scalars(
         select(Project)
@@ -106,6 +105,7 @@ async def create_project(
     session.add(project)
     await session.commit()
     await session.refresh(project)
+    await _log_change(session, owner, project, deleted=False)
     return project
 
 
@@ -142,6 +142,7 @@ async def update_project(
     await _clear_removed_module_refs(session, owner, name, previous_modules, project.modules)
     await session.commit()
     await session.refresh(project)
+    await _log_change(session, owner, project, deleted=False)
     return project
 
 
@@ -177,6 +178,7 @@ async def rename_module(
         todo.module = to_name
     await session.commit()
     await session.refresh(project)
+    await _log_change(session, owner, project, deleted=False)
     return project
 
 
@@ -187,8 +189,19 @@ async def delete_project(session: AsyncSession, owner: str, name: str) -> None:
     )
     if count:
         raise ApiError.conflict(f"该项目下还有 {count} 个待办，请先移动或删除待办")
+    name_copy = project.name
     await session.delete(project)
     await session.commit()
+    await append_change(session, owner, "project", name_copy, deleted=True)
+
+
+async def _log_change(
+    session: AsyncSession, owner: str, project: Project, *, deleted: bool
+) -> None:
+    payload = None if deleted else project_view(project).model_dump(by_alias=True)
+    await append_change(
+        session, owner, "project", project.name, deleted=deleted, payload=payload
+    )
 
 
 async def _clear_removed_module_refs(
