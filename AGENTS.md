@@ -55,4 +55,5 @@ DATABASE_URL=sqlite+aiosqlite:///./dev.db WORKSPACE_TOKEN=dev-token \
 ## 细则
 
 - Python 子项目规范见 [server/AGENTS.md](server/AGENTS.md)
+- 架构/接口/部署/迁移文档见 [server/docs/](server/docs/README.md)
 - 插件功能与发布说明见 [README.md](README.md)
