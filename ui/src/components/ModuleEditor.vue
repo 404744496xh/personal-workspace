@@ -17,12 +17,12 @@ function add(): boolean {
     .filter(Boolean)
   for (const name of names) {
     if (name.length > 32) {
-      error.value = '单个模块不能超过 32 个字符'
+      error.value = '单个标签不能超过 32 个字符'
       return false
     }
     if (modules.value.includes(name)) continue
     if (modules.value.length >= 20) {
-      error.value = '模块最多 20 个'
+      error.value = '标签最多 20 个'
       return false
     }
     modules.value.push(name)
@@ -54,11 +54,11 @@ function commitEdit(): boolean {
   const original = modules.value[index]
   const value = editValue.value.trim()
   if (!value) {
-    error.value = '模块名称不能为空'
+    error.value = '标签名称不能为空'
     return false
   }
   if (value.length > 32) {
-    error.value = '单个模块不能超过 32 个字符'
+    error.value = '单个标签不能超过 32 个字符'
     return false
   }
   if (value === original) {
@@ -67,7 +67,7 @@ function commitEdit(): boolean {
     return true
   }
   if (modules.value.some((item, i) => i !== index && item === value)) {
-    error.value = '已存在同名模块'
+    error.value = '已存在同名标签'
     return false
   }
   modules.value.splice(index, 1, value)
@@ -100,7 +100,7 @@ defineExpose({ commit })
           type="text"
           maxlength="32"
           autofocus
-          :aria-label="`重命名模块 ${item}`"
+          :aria-label="`重命名标签 ${item}`"
           @keydown.enter.prevent="commitEdit"
           @keydown.esc.prevent="cancelEdit"
           @blur="commitEdit"
@@ -130,7 +130,7 @@ defineExpose({ commit })
           <button
             type="button"
             class="ws-chip-remove -mr-1 flex h-6 w-6 items-center justify-center rounded-full text-black/35 transition-colors duration-150 ease-[var(--ws-ease)] hover:bg-black/[0.06] hover:text-[#FF3B30] dark:text-white/35 dark:hover:bg-white/[0.08]"
-            :aria-label="`移除模块 ${item}`"
+            :aria-label="`移除标签 ${item}`"
             @click="remove(item)"
           >
             <svg class="h-3 w-3" viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -145,7 +145,7 @@ defineExpose({ commit })
         v-model="draft"
         class="flex-1"
         maxlength="32"
-        placeholder="输入模块名，回车添加"
+        placeholder="输入标签名，回车添加"
         @keydown.enter.prevent="add"
       />
       <Button type="button" variant="secondary" @click="add">添加</Button>

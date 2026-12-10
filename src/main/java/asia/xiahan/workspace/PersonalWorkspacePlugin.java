@@ -55,6 +55,19 @@ public class PersonalWorkspacePlugin extends BasePlugin {
             specs.add(IndexSpecs.<WorkspaceSyncLog, Long>single("spec.seq", Long.class)
                 .indexFunc(log -> log.getSpec().getSeq()));
         });
+        schemeManager.register(WorkspaceSkill.class, specs -> {
+            specs.add(IndexSpecs.<WorkspaceSkill, String>single("spec.owner", String.class)
+                .indexFunc(skill -> skill.getSpec().getOwner()));
+            specs.add(IndexSpecs.<WorkspaceSkill, String>single("spec.slug", String.class)
+                .indexFunc(skill -> skill.getSpec().getSlug()));
+        });
+        schemeManager.register(WorkspaceProjectAgents.class, specs -> {
+            specs.add(IndexSpecs.<WorkspaceProjectAgents, String>single("spec.owner", String.class)
+                .indexFunc(agents -> agents.getSpec().getOwner()));
+            specs.add(IndexSpecs.<WorkspaceProjectAgents, String>single("spec.project",
+                    String.class)
+                .indexFunc(agents -> agents.getSpec().getProject()));
+        });
     }
 
     @Override
@@ -64,5 +77,7 @@ public class PersonalWorkspacePlugin extends BasePlugin {
         schemeManager.unregister(Scheme.buildFromType(WorkspaceQuickCmd.class));
         schemeManager.unregister(Scheme.buildFromType(WorkspaceNote.class));
         schemeManager.unregister(Scheme.buildFromType(WorkspaceSyncLog.class));
+        schemeManager.unregister(Scheme.buildFromType(WorkspaceSkill.class));
+        schemeManager.unregister(Scheme.buildFromType(WorkspaceProjectAgents.class));
     }
 }

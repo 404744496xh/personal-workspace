@@ -170,18 +170,18 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             </Select>
           </label>
           <label class="ws-field flex min-w-0 flex-col gap-1.5">
-            <span class="text-[12px] font-medium text-[#6e6e73] dark:text-[#98989d]">模块</span>
+            <span class="text-[12px] font-medium text-[#6e6e73] dark:text-[#98989d]">标签</span>
             <ModuleCombobox
               v-model="module"
               :options="moduleOptions"
               :disabled="!project"
-              aria-label="模块"
-              placeholder="未分模块，可直接输入新模块"
+              aria-label="标签"
+              placeholder="未分标签，可直接输入新标签"
             />
           </label>
         </div>
         <p class="ws-hint -mt-1 text-[12px] text-[#6e6e73] dark:text-[#98989d]">
-          模块可直接输入新模块，保存后自动加入项目。<template v-if="recordedProjectStatus">该待办记录的项目状态为「{{ recordedProjectStatus.label }}」<template v-if="selectedProjectStatus && selectedProjectStatus.value !== recordedProjectStatus.value">，项目当前为「{{ selectedProjectStatus.label }}」</template>。</template><template v-else-if="selectedProjectStatus">项目当前状态「{{ selectedProjectStatus.label }}」会随待办一起记录。</template>
+          标签可直接输入新标签，保存后自动加入项目。<template v-if="recordedProjectStatus">该待办记录的项目状态为「{{ recordedProjectStatus.label }}」<template v-if="selectedProjectStatus && selectedProjectStatus.value !== recordedProjectStatus.value">，项目当前为「{{ selectedProjectStatus.label }}」</template>。</template><template v-else-if="selectedProjectStatus">项目当前状态「{{ selectedProjectStatus.label }}」会随待办一起记录。</template>
         </p>
 
         <div class="ws-field-row grid grid-cols-1 gap-3 sm:grid-cols-2">

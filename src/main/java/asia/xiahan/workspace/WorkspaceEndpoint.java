@@ -2,6 +2,10 @@ package asia.xiahan.workspace;
 
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
+import asia.xiahan.workspace.dto.AiEditRequest;
+import asia.xiahan.workspace.dto.AiEditResponse;
+import asia.xiahan.workspace.dto.AgentsUpsertRequest;
+import asia.xiahan.workspace.dto.AgentsView;
 import asia.xiahan.workspace.dto.ImageUploadResponse;
 import asia.xiahan.workspace.dto.ModuleRenameRequest;
 import asia.xiahan.workspace.dto.NoteUpsertRequest;
@@ -13,6 +17,11 @@ import asia.xiahan.workspace.dto.QuickCmdUpsertRequest;
 import asia.xiahan.workspace.dto.QuickCmdView;
 import asia.xiahan.workspace.dto.SearchResponse;
 import asia.xiahan.workspace.dto.ReportRequest;
+import asia.xiahan.workspace.dto.SkillImportResult;
+import asia.xiahan.workspace.dto.SkillProjectsRequest;
+import asia.xiahan.workspace.dto.SkillSummary;
+import asia.xiahan.workspace.dto.SkillUpsertRequest;
+import asia.xiahan.workspace.dto.SkillView;
 import asia.xiahan.workspace.dto.TodoListResponse;
 import asia.xiahan.workspace.dto.TodoQuery;
 import asia.xiahan.workspace.dto.TodoUpsertRequest;
@@ -23,6 +32,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -49,6 +60,7 @@ import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import run.halo.app.core.extension.endpoint.CustomEndpoint;
 import run.halo.app.core.extension.service.AttachmentService;
@@ -62,6 +74,8 @@ public class WorkspaceEndpoint implements CustomEndpoint {
     private static final Logger log = LoggerFactory.getLogger(WorkspaceEndpoint.class);
     private static final int MAX_BODY = 64 * 1024;
     private static final int MAX_NOTE_BODY = 256 * 1024;
+    private static final int MAX_SKILL_BODY = 300 * 1024;
+    private static final int MAX_AGENTS_BODY = 256 * 1024;
     private static final long MAX_BACKUP_ZIP_BYTES = 512L * 1024 * 1024;
     private static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
     private static final String ATTACHMENT_POLICY = "default-policy";
@@ -79,16 +93,23 @@ public class WorkspaceEndpoint implements CustomEndpoint {
     private final AttachmentService attachmentService;
     private final ReportService reportService;
     private final BackupZipService backupZipService;
+    private final AiImportService aiImportService;
+    private final SkillZipService skillZipService;
+    private final SettingsService settingsService;
 
     public WorkspaceEndpoint(CurrentUser currentUser, WorkspaceDataAccess dataAccess,
         Validator validator, AttachmentService attachmentService, ReportService reportService,
-        BackupZipService backupZipService) {
+        BackupZipService backupZipService, AiImportService aiImportService,
+        SkillZipService skillZipService, SettingsService settingsService) {
         this.currentUser = currentUser;
         this.dataAccess = dataAccess;
         this.validator = validator;
         this.attachmentService = attachmentService;
         this.reportService = reportService;
         this.backupZipService = backupZipService;
+        this.aiImportService = aiImportService;
+        this.skillZipService = skillZipService;
+        this.settingsService = settingsService;
     }
 
     @Override
@@ -104,6 +125,8 @@ public class WorkspaceEndpoint implements CustomEndpoint {
             .PUT("/projects/{name}", this::updateProject)
             .PUT("/projects/{name}/modules/rename", this::renameProjectModule)
             .DELETE("/projects/{name}", this::deleteProject)
+            .GET("/projects/{name}/agents", this::getProjectAgents)
+            .PUT("/projects/{name}/agents", this::saveProjectAgents)
             .GET("/commands", this::listCommands)
             .GET("/commands/{name}", this::getCommand)
             .POST("/commands", this::createCommand)
@@ -112,8 +135,17 @@ public class WorkspaceEndpoint implements CustomEndpoint {
             .GET("/notes", this::listNotes)
             .GET("/notes/{name}", this::getNote)
             .POST("/notes", this::createNote)
+            .POST("/notes/ai-edit", this::aiEditNote)
             .PUT("/notes/{name}", this::updateNote)
             .DELETE("/notes/{name}", this::deleteNote)
+            .GET("/skills", this::listSkills)
+            .POST("/skills", this::importSkillZip)
+            .GET("/skills/{name}", this::getSkill)
+            .PUT("/skills/{name}", this::updateSkill)
+            .PUT("/skills/{name}/projects", this::updateSkillProjects)
+            .DELETE("/skills/{name}", this::deleteSkill)
+            .GET("/skills/{name}/download", this::downloadSkillZip)
+            .GET("/skills/{name}/file", this::downloadSkillFile)
             .POST("/images", this::uploadImage)
             .GET("/search", this::search)
             .POST("/report", this::generateReport)
@@ -349,6 +381,15 @@ public class WorkspaceEndpoint implements CustomEndpoint {
         }));
     }
 
+    private Mono<ServerResponse> aiEditNote(ServerRequest request) {
+        return handle(currentUser.requireUsername().flatMap(username ->
+            readBody(request, AiEditRequest.class, MAX_NOTE_BODY)
+                .flatMap(body -> aiImportService.editDocument(
+                    username, body.title(), body.content(), body.instruction()))
+                .map(AiEditResponse::new)
+                .flatMap(WorkspaceEndpoint::okJson)));
+    }
+
     private Mono<ServerResponse> updateNote(ServerRequest request) {
         return handle(currentUser.requireUsername().flatMap(username -> {
             var name = requireValidName(request);
@@ -369,6 +410,217 @@ public class WorkspaceEndpoint implements CustomEndpoint {
             requireConfirm(request);
             return dataAccess.deleteNote(username, name)
                 .then(noContent());
+        }));
+    }
+
+    private Mono<ServerResponse> listSkills(ServerRequest request) {
+        var keyword = request.queryParam("keyword")
+            .map(String::trim)
+            .filter(value -> !value.isEmpty())
+            .map(value -> value.length() > 200 ? value.substring(0, 200) : value)
+            .map(value -> value.toLowerCase(Locale.ROOT))
+            .orElse(null);
+        var project = request.queryParam("project")
+            .map(String::trim)
+            .filter(value -> !value.isEmpty())
+            .orElse(null);
+        return handle(currentUser.requireUsername().flatMap(username ->
+            dataAccess.listSkills(username)
+                .filter(skill -> keyword == null || skillMatches(skill, keyword))
+                .filter(skill -> project == null || (skill.getSpec().getProjects() != null
+                    && skill.getSpec().getProjects().contains(project)))
+                .map(SkillSummary::of)
+                .collectList()
+                .flatMap(WorkspaceEndpoint::okJson)));
+    }
+
+    private static boolean skillMatches(WorkspaceSkill skill, String keyword) {
+        var spec = skill.getSpec();
+        return contains(spec.getTitle(), keyword)
+            || contains(spec.getDescription(), keyword)
+            || contains(spec.getContent(), keyword);
+    }
+
+    private static boolean contains(String value, String keyword) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(keyword);
+    }
+
+    private Mono<ServerResponse> getSkill(ServerRequest request) {
+        return handle(currentUser.requireUsername().flatMap(username -> {
+            var name = requireValidName(request);
+            return dataAccess.getSkill(username, name)
+                .map(SkillView::of)
+                .flatMap(WorkspaceEndpoint::okJson);
+        }));
+    }
+
+    private Mono<ServerResponse> createSkill(ServerRequest request) {
+        return handle(currentUser.requireUsername().flatMap(username ->
+            readBody(request, SkillUpsertRequest.class, MAX_SKILL_BODY)
+                .flatMap(body -> dataAccess.createSkill(username, body))
+                .map(SkillView::of)
+                .flatMap(WorkspaceEndpoint::okJson)));
+    }
+
+    private Mono<ServerResponse> updateSkill(ServerRequest request) {
+        return handle(currentUser.requireUsername().flatMap(username -> {
+            var name = requireValidName(request);
+            return readBody(request, SkillUpsertRequest.class, MAX_SKILL_BODY)
+                .flatMap(body -> dataAccess.updateSkill(username, name, body))
+                .map(SkillView::of)
+                .flatMap(WorkspaceEndpoint::okJson);
+        }));
+    }
+
+    private Mono<ServerResponse> updateSkillProjects(ServerRequest request) {
+        return handle(currentUser.requireUsername().flatMap(username -> {
+            var name = requireValidName(request);
+            return readBody(request, SkillProjectsRequest.class, MAX_BODY)
+                .flatMap(body -> dataAccess.updateSkillProjects(username, name, body.projects()))
+                .map(SkillView::of)
+                .flatMap(WorkspaceEndpoint::okJson);
+        }));
+    }
+
+    private Mono<ServerResponse> deleteSkill(ServerRequest request) {
+        return handle(currentUser.requireUsername().flatMap(username -> {
+            var name = requireValidName(request);
+            requireConfirm(request);
+            return dataAccess.deleteSkill(username, name).then(noContent());
+        }));
+    }
+
+    private Mono<ServerResponse> importSkillZip(ServerRequest request) {
+        var overwrite = request.queryParam("overwrite")
+            .map(Boolean::parseBoolean)
+            .orElse(false);
+        return handle(currentUser.requireUsername().flatMap(username ->
+            request.multipartData()
+                .flatMap(parts -> {
+                    var part = parts.getFirst("file");
+                    if (!(part instanceof FilePart filePart)) {
+                        return Mono.error(ApiException.badRequest("请选择Skill 压缩包"));
+                    }
+                    return DataBufferUtils.join(filePart.content())
+                        .flatMap(buffer -> {
+                            var bytes = new byte[buffer.readableByteCount()];
+                            buffer.read(bytes);
+                            DataBufferUtils.release(buffer);
+                            return Mono.fromCallable(() -> skillZipService.parseAll(bytes))
+                                .flatMap(parsed -> importParsedSkills(username, parsed, overwrite))
+                                .flatMap(WorkspaceEndpoint::okJson);
+                        });
+                })));
+    }
+
+    private Mono<SkillImportResult> importParsedSkills(String owner,
+        List<SkillZipService.ParsedSkill> parsed, boolean overwrite) {
+        var imported = new ArrayList<SkillSummary>();
+        var skipped = new ArrayList<SkillImportResult.SkippedSkill>();
+        return Flux.fromIterable(parsed)
+            .concatMap(item -> {
+                if (overwrite) {
+                    return dataAccess.importSkill(owner, item, true)
+                        .map(skill -> {
+                            imported.add(SkillSummary.of(skill));
+                            return skill;
+                        });
+                }
+                return dataAccess.getSkillBySlug(owner, item.slug())
+                    .flatMap(existing -> {
+                        skipped.add(new SkillImportResult.SkippedSkill(item.slug(),
+                            existing.getSpec().getTitle(), "同名Skill已存在"));
+                        return Mono.just(existing);
+                    })
+                    .switchIfEmpty(Mono.defer(() -> dataAccess.importSkill(owner, item, false)
+                        .map(skill -> {
+                            imported.add(SkillSummary.of(skill));
+                            return skill;
+                        })
+                        .onErrorResume(ApiException.class, error -> {
+                            if (error.getStatus() == HttpStatus.CONFLICT) {
+                                skipped.add(new SkillImportResult.SkippedSkill(item.slug(),
+                                    item.title(), "同名Skill已存在"));
+                                return Mono.empty();
+                            }
+                            return Mono.error(error);
+                        })));
+            })
+            .then(Mono.fromSupplier(() -> new SkillImportResult(parsed.size(),
+                List.copyOf(imported), List.copyOf(skipped))));
+    }
+
+    private Mono<ServerResponse> downloadSkillZip(ServerRequest request) {
+        return handle(currentUser.requireUsername().flatMap(username -> {
+            var name = requireValidName(request);
+            return dataAccess.getSkill(username, name)
+                .flatMap(skill -> {
+                    var bytes = skillZipService.export(skill);
+                    return ServerResponse.ok()
+                        .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                        .header(HttpHeaders.CONTENT_DISPOSITION,
+                            "attachment; filename=\"" + skill.getSpec().getSlug() + ".zip\"")
+                        .bodyValue(bytes);
+                });
+        }));
+    }
+
+    private Mono<ServerResponse> downloadSkillFile(ServerRequest request) {
+        return handle(currentUser.requireUsername().flatMap(username -> {
+            var name = requireValidName(request);
+            var path = request.queryParam("path").orElse("").trim();
+            if (path.isEmpty()) {
+                return Mono.error(ApiException.badRequest("缺少文件路径"));
+            }
+            return dataAccess.getSkill(username, name)
+                .flatMap(skill -> {
+                    var file = skill.getSpec().getFiles() == null ? null
+                        : skill.getSpec().getFiles().stream()
+                            .filter(entry -> path.equals(entry.getPath()))
+                            .findFirst().orElse(null);
+                    if (file == null) {
+                        return Mono.error(ApiException.notFound());
+                    }
+                    var bytes = file.isText()
+                        ? (file.getContent() == null ? "" : file.getContent())
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8)
+                        : java.util.Base64.getDecoder()
+                            .decode(file.getContent() == null ? "" : file.getContent());
+                    var filename = path.contains("/")
+                        ? path.substring(path.lastIndexOf('/') + 1) : path;
+                    MediaType mediaType;
+                    try {
+                        mediaType = MediaType.parseMediaType(file.getContentType());
+                    } catch (Exception error) {
+                        mediaType = MediaType.APPLICATION_OCTET_STREAM;
+                    }
+                    return ServerResponse.ok()
+                        .contentType(mediaType)
+                        .header(HttpHeaders.CONTENT_DISPOSITION,
+                            "attachment; filename=\"" + filename.replace("\"", "") + "\"")
+                        .bodyValue(bytes);
+                });
+        }));
+    }
+
+    private Mono<ServerResponse> getProjectAgents(ServerRequest request) {
+        return handle(currentUser.requireUsername().flatMap(username -> {
+            var name = requireValidName(request);
+            return dataAccess.getProject(username, name)
+                .then(dataAccess.findProjectAgents(username, name))
+                .map(AgentsView::of)
+                .defaultIfEmpty(AgentsView.empty(name))
+                .flatMap(WorkspaceEndpoint::okJson);
+        }));
+    }
+
+    private Mono<ServerResponse> saveProjectAgents(ServerRequest request) {
+        return handle(currentUser.requireUsername().flatMap(username -> {
+            var name = requireValidName(request);
+            return readBody(request, AgentsUpsertRequest.class, MAX_AGENTS_BODY)
+                .flatMap(body -> dataAccess.saveProjectAgents(username, name, body.content()))
+                .map(AgentsView::of)
+                .flatMap(WorkspaceEndpoint::okJson);
         }));
     }
 
@@ -452,7 +704,11 @@ public class WorkspaceEndpoint implements CustomEndpoint {
 
     private Mono<ServerResponse> exportBackupZip(ServerRequest request) {
         return handle(currentUser.requireUsername().flatMap(username ->
-            backupZipService.exportZip(username, request.uri())
+            settingsService.get(username)
+                .map(java.util.Optional::of)
+                .onErrorResume(error -> Mono.just(java.util.Optional.empty()))
+                .flatMap(settings -> backupZipService.exportZip(username, request.uri(),
+                    settings.orElse(null)))
                 .flatMap(path -> {
                     var filename = "personal-workspace-backup-"
                         + LocalDateTime.now().format(BACKUP_STAMP) + ".zip";

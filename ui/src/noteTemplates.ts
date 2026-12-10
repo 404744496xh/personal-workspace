@@ -4,7 +4,7 @@ export const DEFAULT_NOTE_TEMPLATES: NoteTemplate[] = [
   {
     name: 'Bug 复盘',
     content: `## 背景
-（在哪个项目 / 模块、什么场景下发现）
+（在哪个项目 / 标签、什么场景下发现）
 
 ## 现象
 （用户看到的结果、报错信息、复现步骤）
@@ -247,7 +247,7 @@ export const DEFAULT_NOTE_TEMPLATES: NoteTemplate[] = [
 `
   },
   {
-    name: '学习笔记',
+    name: '学习文档',
     content: `## 来源
 （文章 / 文档 / 课程 / 实践）
 

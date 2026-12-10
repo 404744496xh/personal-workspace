@@ -1,10 +1,14 @@
 package asia.xiahan.workspace;
 
 import asia.xiahan.workspace.dto.AiImportRequest;
+import asia.xiahan.workspace.dto.AiTestRequest;
 import asia.xiahan.workspace.dto.AiImportResponse;
 import asia.xiahan.workspace.dto.NoteSummaryRequest;
 import asia.xiahan.workspace.dto.NoteSummaryResult;
 import asia.xiahan.workspace.dto.NoteTemplateRequest;
+import asia.xiahan.workspace.dto.ReportDefaultsView;
+import asia.xiahan.workspace.dto.ReportRequest;
+import asia.xiahan.workspace.dto.WorkspaceSettingsRequest;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -27,28 +31,23 @@ import run.halo.app.extension.ReactiveExtensionClient;
 import run.halo.app.plugin.PluginContext;
 import run.halo.app.theme.TemplateNameResolver;
 import run.halo.app.theme.router.ModelConst;
-import tools.jackson.databind.json.JsonMapper;
 
 @Configuration(proxyBeanMethods = false)
 public class WorkspaceConfig {
 
-    private static final String SETTINGS_CONFIG_MAP = "personal-workspace-config";
-    private static final String DEFAULT_COLLAPSE_SHORTCUT = "z+d+v";
-    private static final String DEFAULT_QUICK_TODO_SHORTCUT = "n+t";
-    private static final String DEFAULT_SEARCH_SHORTCUT = "s+s";
     private static final int SUMMARY_INPUT_LIMIT = 12000;
     private static final String NOTE_SUMMARY_PROMPT = """
-        你是个人知识库的摘要助手。请用中文概括这篇笔记的核心内容：
+        你是个人知识库的摘要助手。请用中文概括这篇文档的核心内容：
         1. 2-4 句话，最多 150 字；
         2. 只使用给定内容，不要编造；
         3. 直接输出摘要正文，不要标题、列表、代码块或 Markdown 标记。
         """;
-    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
     @Bean
     public RouterFunction<ServerResponse> workspaceAiRouter(CurrentUser currentUser,
         AiImportService aiImportService, NoteTemplateService noteTemplateService,
-        WorkspaceDataAccess dataAccess) {
+        WorkspaceDataAccess dataAccess, SettingsService settingsService,
+        ReportService reportService) {
         return RouterFunctions.route()
             .POST("/workspace/api/ai-import", request -> aiImport(request, currentUser, aiImportService))
             .POST("/workspace/api/note-summary",
@@ -57,7 +56,87 @@ public class WorkspaceConfig {
                 request -> noteTemplates(currentUser, noteTemplateService))
             .PUT("/workspace/api/note-templates",
                 request -> saveNoteTemplates(request, currentUser, noteTemplateService))
+            .GET("/workspace/api/settings",
+                request -> workspaceSettings(currentUser, settingsService))
+            .PUT("/workspace/api/settings",
+                request -> saveWorkspaceSettings(request, currentUser, settingsService))
+            .POST("/workspace/api/ai-test",
+                request -> aiTest(request, currentUser, settingsService, aiImportService))
+            .POST("/workspace/api/report",
+                request -> generateReport(request, currentUser, reportService))
+            .POST("/workspace/api/report-v2",
+                request -> generateReport(request, currentUser, reportService))
+            .POST("/workspace/api/report-v3",
+                request -> generateReport(request, currentUser, reportService))
+            .POST("/workspace/api/report-v4",
+                request -> generateReport(request, currentUser, reportService))
+            .POST("/workspace/api/report-v5",
+                request -> generateReport(request, currentUser, reportService))
+            .POST("/workspace/api/report-v6",
+                request -> generateReport(request, currentUser, reportService))
+            .GET("/workspace/api/report-defaults",
+                request -> reportDefaults(currentUser))
             .build();
+    }
+
+    private static Mono<ServerResponse> workspaceSettings(CurrentUser currentUser,
+        SettingsService settingsService) {
+        return currentUser.requireUsername()
+            .flatMap(settingsService::get)
+            .flatMap(WorkspaceConfig::okJson)
+            .onErrorResume(ApiException.class, WorkspaceConfig::errorResponse)
+            .onErrorResume(error -> errorResponse(new ApiException(HttpStatus.INTERNAL_SERVER_ERROR,
+                "INTERNAL_ERROR", "服务暂时不可用，请稍后重试")));
+    }
+
+    private static Mono<ServerResponse> reportDefaults(CurrentUser currentUser) {
+        return currentUser.requireUsername()
+            .map(username -> new ReportDefaultsView(
+                ReportDefaults.REQUIREMENTS,
+                ReportDefaults.WEEK_TEMPLATE,
+                ReportDefaults.MONTH_TEMPLATE,
+                ReportDefaults.YEAR_TEMPLATE))
+            .flatMap(WorkspaceConfig::okJson)
+            .onErrorResume(ApiException.class, WorkspaceConfig::errorResponse)
+            .onErrorResume(error -> errorResponse(new ApiException(HttpStatus.INTERNAL_SERVER_ERROR,
+                "INTERNAL_ERROR", "服务暂时不可用，请稍后重试")));
+    }
+
+    private static Mono<ServerResponse> generateReport(ServerRequest request,
+        CurrentUser currentUser, ReportService reportService) {
+        return currentUser.requireUsername()
+            .flatMap(username -> request.bodyToMono(ReportRequest.class)
+                .switchIfEmpty(Mono.error(ApiException.badRequest("请求体不能为空")))
+                .flatMap(body -> reportService.generate(username, body)))
+            .flatMap(WorkspaceConfig::okJson)
+            .onErrorResume(ApiException.class, WorkspaceConfig::errorResponse)
+            .onErrorResume(error -> errorResponse(new ApiException(HttpStatus.INTERNAL_SERVER_ERROR,
+                "INTERNAL_ERROR", "服务暂时不可用，请稍后重试")));
+    }
+
+    private static Mono<ServerResponse> aiTest(ServerRequest request, CurrentUser currentUser,
+        SettingsService settingsService, AiImportService aiImportService) {
+        return currentUser.requireUsername()
+            .flatMap(username -> request.bodyToMono(AiTestRequest.class)
+                .switchIfEmpty(Mono.error(ApiException.badRequest("请求体不能为空")))
+                .flatMap(body -> aiImportService.testConnection(body.baseUrl(),
+                    body.model(), body.apiKey())))
+            .flatMap(WorkspaceConfig::okJson)
+            .onErrorResume(ApiException.class, WorkspaceConfig::errorResponse)
+            .onErrorResume(error -> errorResponse(new ApiException(HttpStatus.INTERNAL_SERVER_ERROR,
+                "INTERNAL_ERROR", "服务暂时不可用，请稍后重试")));
+    }
+
+    private static Mono<ServerResponse> saveWorkspaceSettings(ServerRequest request,
+        CurrentUser currentUser, SettingsService settingsService) {
+        return currentUser.requireUsername()
+            .flatMap(username -> request.bodyToMono(WorkspaceSettingsRequest.class)
+                .switchIfEmpty(Mono.error(ApiException.badRequest("请求体不能为空")))
+                .flatMap(body -> settingsService.save(username, body)))
+            .flatMap(WorkspaceConfig::okJson)
+            .onErrorResume(ApiException.class, WorkspaceConfig::errorResponse)
+            .onErrorResume(error -> errorResponse(new ApiException(HttpStatus.INTERNAL_SERVER_ERROR,
+                "INTERNAL_ERROR", "服务暂时不可用，请稍后重试")));
     }
 
     private static Mono<ServerResponse> noteTemplates(CurrentUser currentUser,
@@ -125,14 +204,14 @@ public class WorkspaceConfig {
                 .flatMap(body -> {
                     var content = body.content() == null ? "" : body.content().trim();
                     if (content.isBlank()) {
-                        return Mono.error(ApiException.badRequest("笔记内容为空，无法生成摘要"));
+                        return Mono.error(ApiException.badRequest("文档内容为空，无法生成摘要"));
                     }
                     if (content.length() > 200000) {
-                        return Mono.error(ApiException.badRequest("笔记内容过长，无法生成摘要"));
+                        return Mono.error(ApiException.badRequest("文档内容过长，无法生成摘要"));
                     }
                     var title = body.title() == null ? "" : body.title().trim();
                     var noteName = body.note() == null ? "" : body.note().trim();
-                    return aiImportService.chat(NOTE_SUMMARY_PROMPT, summaryInput(title, content))
+                    return aiImportService.chat(username, NOTE_SUMMARY_PROMPT, summaryInput(title, content))
                         .map(String::trim)
                         .flatMap(summary -> summary.isBlank()
                             ? Mono.error(new ApiException(HttpStatus.BAD_GATEWAY, "AI_EMPTY",
@@ -175,28 +254,25 @@ public class WorkspaceConfig {
 
     @Bean
     public RouterFunction<ServerResponse> workspacePageRouter(TemplateNameResolver templateNameResolver,
-        CurrentUser currentUser, ReactiveExtensionClient client,
+        CurrentUser currentUser, SettingsService settingsService,
         ObjectProvider<PluginContext> pluginContextProvider) {
         return RouterFunctions.route()
             .GET("/workspace", request -> renderWorkspace(request, templateNameResolver,
-                currentUser, client, pluginContextProvider))
+                currentUser, settingsService, pluginContextProvider))
             .build();
     }
 
     private Mono<ServerResponse> renderWorkspace(ServerRequest request,
         TemplateNameResolver templateNameResolver, CurrentUser currentUser,
-        ReactiveExtensionClient client, ObjectProvider<PluginContext> pluginContextProvider) {
+        SettingsService settingsService, ObjectProvider<PluginContext> pluginContextProvider) {
         return currentUser.findUsername()
-            .flatMap(username -> workspaceShortcuts(client).flatMap(shortcuts -> {
+            .flatMap(username -> settingsService.get(username).flatMap(settings -> {
                 var model = new HashMap<String, Object>();
                 model.put(ModelConst.TEMPLATE_ID, "plugin:personal-workspace:workspace");
                 model.put("username", username);
-                model.put("collapseShortcut", shortcuts.getOrDefault(
-                    "collapse", DEFAULT_COLLAPSE_SHORTCUT));
-                model.put("quickTodoShortcut", shortcuts.getOrDefault(
-                    "quickTodo", DEFAULT_QUICK_TODO_SHORTCUT));
-                model.put("searchShortcut", shortcuts.getOrDefault(
-                    "search", DEFAULT_SEARCH_SHORTCUT));
+                model.put("collapseShortcut", settings.collapseShortcut());
+                model.put("quickTodoShortcut", settings.quickTodoShortcut());
+                model.put("searchShortcut", settings.searchShortcut());
                 var pluginContext = pluginContextProvider.getIfAvailable();
                 model.put("pluginVersion", pluginContext == null ? "" : pluginContext.getVersion());
                 return csrfToken(request).doOnNext(token -> model.put("csrfToken", token))
@@ -220,35 +296,5 @@ public class WorkspaceConfig {
             .onErrorResume(error -> Mono.just(""));
     }
 
-    // 插件设置存放在 {plugin}-config 的 basic 组 JSON 里，读取失败时各项回落到默认快捷键
-    private static Mono<Map<String, String>> workspaceShortcuts(ReactiveExtensionClient client) {
-        return client.fetch(ConfigMap.class, SETTINGS_CONFIG_MAP)
-            .mapNotNull(configMap -> configMap.getData() == null
-                ? null : configMap.getData().get("basic"))
-            .map(WorkspaceConfig::readShortcuts)
-            .defaultIfEmpty(Map.of())
-            .onErrorResume(error -> Mono.just(Map.of()));
-    }
 
-    private static Map<String, String> readShortcuts(String json) {
-        var shortcuts = new HashMap<String, String>();
-        try {
-            var node = JSON_MAPPER.readTree(json);
-            var collapse = node == null ? null : node.get("collapseShortcut");
-            if (collapse != null && !collapse.isNull() && !collapse.asString().isBlank()) {
-                shortcuts.put("collapse", collapse.asString().trim());
-            }
-            var quickTodo = node == null ? null : node.get("quickTodoShortcut");
-            if (quickTodo != null && !quickTodo.isNull() && !quickTodo.asString().isBlank()) {
-                shortcuts.put("quickTodo", quickTodo.asString().trim());
-            }
-            var search = node == null ? null : node.get("searchShortcut");
-            if (search != null && !search.isNull() && !search.asString().isBlank()) {
-                shortcuts.put("search", search.asString().trim());
-            }
-        } catch (Exception error) {
-            return shortcuts;
-        }
-        return shortcuts;
-    }
 }

@@ -40,8 +40,9 @@ public class WorkspaceProject extends AbstractExtension {
         private String title;
 
         @Schema(
-            description = "Project status",
-            allowableValues = {"NOT_STARTED", "DEV", "TEST", "RELEASED", "ACCEPTED"}
+            description = "Project status; ACCEPTED is legacy and treated as ARCHIVED",
+            allowableValues = {"NOT_STARTED", "DEV", "TEST", "RELEASED", "MAINTENANCE",
+                "ARCHIVED", "ACCEPTED"}
         )
         private String status;
 
@@ -69,6 +70,9 @@ public class WorkspaceProject extends AbstractExtension {
             allowableValues = {"USER", "AGENT"}
         )
         private String source;
+
+        @Schema(description = "Excluded from weekly/monthly/year-end reports")
+        private Boolean reportExcluded = false;
 
         public String getOwner() {
             return owner;
@@ -149,13 +153,22 @@ public class WorkspaceProject extends AbstractExtension {
         public void setSource(String source) {
             this.source = source;
         }
+
+        public Boolean getReportExcluded() {
+            return reportExcluded;
+        }
+
+        public void setReportExcluded(Boolean reportExcluded) {
+            this.reportExcluded = reportExcluded;
+        }
     }
 
     public static class StatusChange {
 
         @Schema(
-            description = "Status from this moment on",
-            allowableValues = {"NOT_STARTED", "DEV", "TEST", "RELEASED", "ACCEPTED"}
+            description = "Status from this moment on; ACCEPTED is legacy and treated as ARCHIVED",
+            allowableValues = {"NOT_STARTED", "DEV", "TEST", "RELEASED", "MAINTENANCE",
+                "ARCHIVED", "ACCEPTED"}
         )
         private String status;
 

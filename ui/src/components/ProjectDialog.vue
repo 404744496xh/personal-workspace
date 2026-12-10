@@ -52,11 +52,11 @@ function submit(): void {
   }
   const modules = [...moduleDraft.value]
   if (modules.length > 20) {
-    error.value = '模块最多 20 个'
+    error.value = '标签最多 20 个'
     return
   }
   if (modules.some((item) => item.length > 32)) {
-    error.value = '单个模块不能超过 32 个字符'
+    error.value = '单个标签不能超过 32 个字符'
     return
   }
   const payload: ProjectPayload = { title: titleValue, modules }
@@ -141,11 +141,11 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           <Input v-model="title" maxlength="200" autocomplete="off" placeholder="如：个人工作台" />
         </label>
         <div class="ws-field flex flex-col gap-1.5">
-          <span class="text-[12px] font-medium text-[#6e6e73] dark:text-[#98989d]">模块</span>
+          <span class="text-[12px] font-medium text-[#6e6e73] dark:text-[#98989d]">标签</span>
           <ModuleEditor ref="editor" v-model="moduleDraft" @rename="onModuleRename" />
         </div>
         <p class="ws-hint -mt-1 text-[12px] text-[#6e6e73] dark:text-[#98989d]">
-          最多 20 个模块，单个不超过 32 个字符；配置好后在待办表单里选择。
+          最多 20 个标签，单个不超过 32 个字符；配置好后在待办表单里选择。
         </p>
         <p
           v-if="error"
@@ -182,7 +182,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                 class="ws-chip rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] text-[#1d1d1f]/70 dark:bg-white/[0.08] dark:text-[#f5f5f7]/70"
               >{{ item }}</span>
             </div>
-            <p v-else class="ws-hint text-[12px] text-[#6e6e73] dark:text-[#98989d]">还没有模块</p>
+            <p v-else class="ws-hint text-[12px] text-[#6e6e73] dark:text-[#98989d]">还没有标签</p>
           </div>
           <div class="ws-project-actions flex shrink-0 items-center">
             <Button variant="ghost" size="sm" :disabled="busy" @click="startEdit(project)">编辑</Button>

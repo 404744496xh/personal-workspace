@@ -31,6 +31,18 @@ export function takeNotesTarget(): NotesTarget | null {
   return value
 }
 
+let pendingReport: string | null = null
+
+export function setReportTarget(noteName: string): void {
+  pendingReport = noteName
+}
+
+export function takeReportTarget(): string | null {
+  const value = pendingReport
+  pendingReport = null
+  return value
+}
+
 export type DueFilter = 'overdue' | 'today' | 'soon'
 
 export interface TodosTarget {
@@ -46,9 +58,15 @@ export interface TodosTarget {
   create?: boolean
   createdAt?: string
   createdOn?: string
+  createdFrom?: string
+  createdTo?: string
   completedOn?: string
+  completedFrom?: string
+  completedTo?: string
   dismissedOn?: string
-  // 日历分组里含已验收项目的条目时放开隐藏，保证跳过去条数和弹窗一致
+  dismissedFrom?: string
+  dismissedTo?: string
+  // 日历分组里含已归档项目的条目时放开隐藏，保证跳过去条数和弹窗一致
   showFinished?: boolean
 }
 

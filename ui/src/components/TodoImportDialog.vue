@@ -59,7 +59,7 @@ const helpOpen = ref(false)
 const copiedHint = ref('')
 
 const templateText = [
-  '项目\t模块\t待办\t创建时间',
+  '项目\t标签\t待办\t创建时间',
   '讲师库管理\t讲师库\t新增内部讲师\t2026-11-10 16:46',
   '个人工作台\t前端\t调整归档页分类树\t2026-11-09 09:30',
   '\t\t买咖啡豆\t'
@@ -123,7 +123,7 @@ const contextHint = computed(() => {
   if (targetProject.value === '') return '已选择「未分类」：忽略粘贴里的项目列，全部导入为未分类。'
   const title = props.projects.find((project) => project.name === targetProject.value)?.title
   const moduleHint = props.activeModule && targetProject.value === props.activeProject
-    ? `、模块列为空时归入「${props.activeModule}」`
+    ? `、标签列为空时归入「${props.activeModule}」`
     : ''
   return `已选择项目「${title ?? ''}」：忽略粘贴里的项目列，全部导入到该项目${moduleHint}。`
 })
@@ -191,7 +191,7 @@ function removeEditRow(index: number): void {
 }
 
 async function requestAiChunk(chunk: string): Promise<AiImportRow[]> {
-  // 选定项目时把项目一并交给服务端，让模块按该项目的已有模块归并
+  // 选定项目时把项目一并交给服务端，让标签按该项目的已有标签归并
   const project = targetProject.value === AI_TARGET_AUTO || targetProject.value === ''
     ? null
     : targetProject.value
@@ -228,11 +228,11 @@ async function runAi(): Promise<void> {
       let project = row.project.trim()
       let module = row.module.trim()
       if (locked !== null) {
-        // 已选定导入项目，忽略粘贴里的项目列；未分类时不保留模块
+        // 已选定导入项目，忽略粘贴里的项目列；未分类时不保留标签
         project = locked
         if (!locked) module = ''
       } else if (project && !knownProjects.has(project)) {
-        // 项目不导入：对不上的项目名丢弃，按未分类处理；模块留着，改选导入项目后可直接沿用
+        // 项目不导入：对不上的项目名丢弃，按未分类处理；标签留着，改选导入项目后可直接沿用
         if (!ignored.includes(project)) ignored.push(project)
         project = ''
       }
@@ -293,7 +293,7 @@ async function runImport(): Promise<void> {
         emit('unauthorized')
         return
       }
-      failRows(targets, `模块保存失败：${messageOf(err)}`)
+      failRows(targets, `标签保存失败：${messageOf(err)}`)
     }
   }
 
@@ -377,7 +377,7 @@ async function runImport(): Promise<void> {
         <span
           v-if="targetProject !== AI_TARGET_AUTO && targetProject !== ''"
           class="text-[11px] text-[#6e6e73] dark:text-[#98989d]"
-        >AI 导入时每条待办都会带上模块，没有模块名会按语义自动起一个。</span>
+        >AI 导入时每条待办都会带上标签，没有标签名会按语义自动起一个。</span>
       </div>
       <div
         v-if="helpOpen"
@@ -386,20 +386,20 @@ async function runImport(): Promise<void> {
         <div class="font-medium text-[#1d1d1f] dark:text-[#f5f5f7]">列规则</div>
         <ul class="mt-1 list-disc space-y-0.5 pl-4">
           <li>1 列：全部作为待办标题；选了导入项目就归入所选项目。</li>
-          <li>选「导入到项目」后，粘贴 / AI 返回的项目列会被忽略，全部归入所选项目（模块列仍按内容新建或复用）；选未分类则全部进未分类。默认按内容匹配，也可以手动指定。</li>
-          <li>2 列：有表头按表头；无表头时按内容匹配为「项目、待办」，选定项目后按「模块、待办」。</li>
-          <li>3 列：默认「项目、模块、待办」，单元格可空。</li>
-          <li>4 列：默认「项目、模块、待办、创建时间」。</li>
-          <li>5 列：默认「项目、模块、待办、创建时间、姓名」。</li>
+          <li>选「导入到项目」后，粘贴 / AI 返回的项目列会被忽略，全部归入所选项目（标签列仍按内容新建或复用）；选未分类则全部进未分类。默认按内容匹配，也可以手动指定。</li>
+          <li>2 列：有表头按表头；无表头时按内容匹配为「项目、待办」，选定项目后按「标签、待办」。</li>
+          <li>3 列：默认「项目、标签、待办」，单元格可空。</li>
+          <li>4 列：默认「项目、标签、待办、创建时间」。</li>
+          <li>5 列：默认「项目、标签、待办、创建时间、姓名」。</li>
           <li>表头可显式写明列含义并调整顺序，例如「姓名、项目、待办、创建时间」；支持「姓名 / 提出人 / 反馈人 / 提单人 / 提交人 / 报告人 / 谁提的」作为姓名列。表头行会自动跳过。</li>
         </ul>
         <div class="mt-2 font-medium text-[#1d1d1f] dark:text-[#f5f5f7]">格式说明</div>
         <ul class="mt-1 list-disc space-y-0.5 pl-4">
           <li>分隔符：制表符、竖线、连续空格、逗号、分号、顿号；从 Excel 直接复制最稳。</li>
           <li>创建时间：2026-11-10、2026/11/10、2026-11-10 16:46；留空则用导入时间。</li>
-          <li>项目只匹配已有项目（不会自动创建），对不上的归入未分类；模块可以由 AI 新建，已有同名模块会复用；每个项目最多 20 个模块，一次最多 500 行。</li>
-          <li>AI 导入时模块必填：模型没给模块名时会按语义自动起一个；选定导入项目后，每条待办都必须有模块。</li>
-          <li>AI 识别会把功能名与问题描述合并成能独立看懂的待办标题；标题说清楚了详情就留空，详情只放标题之外的补充信息，可以适度总结提炼、分点排版，意思不变。也会按语义归并项目 / 模块，并识别创建时间、姓名与描述列，负责人、处理人不算姓名。内容较多时会自动分批识别，单批失败自动重试一次，进度显示在按钮上。</li>
+          <li>项目只匹配已有项目（不会自动创建），对不上的归入未分类；标签可以由 AI 新建，已有同名标签会复用；每个项目最多 20 个标签，一次最多 500 行。</li>
+          <li>AI 导入时标签必填：模型没给标签名时会按语义自动起一个；选定导入项目后，每条待办都必须有标签。</li>
+          <li>AI 识别会把功能名与问题描述合并成能独立看懂的待办标题；标题说清楚了详情就留空，详情只放标题之外的补充信息，可以适度总结提炼、分点排版，意思不变。也会按语义归并项目 / 标签，并识别创建时间、姓名与描述列，负责人、处理人不算姓名。内容较多时会自动分批识别，单批失败自动重试一次，进度显示在按钮上。</li>
         </ul>
         <div class="mt-2 flex items-center justify-between">
           <span class="font-medium text-[#1d1d1f] dark:text-[#f5f5f7]">模板</span>
@@ -412,7 +412,7 @@ async function runImport(): Promise<void> {
       <Textarea
         v-model="text"
         class="ws-import-text min-h-[150px] font-mono text-[13px]"
-        placeholder="项目	模块	待办	创建时间	姓名"
+        placeholder="项目	标签	待办	创建时间	姓名"
         aria-label="粘贴待办数据"
         :disabled="importing || finished || aiBusy"
       />
@@ -463,7 +463,7 @@ async function runImport(): Promise<void> {
               <tr class="text-[#6e6e73] dark:text-[#98989d]">
                 <th class="px-3 py-2 font-medium">行</th>
                 <th class="px-3 py-2 font-medium">项目</th>
-                <th class="px-3 py-2 font-medium">模块</th>
+                <th class="px-3 py-2 font-medium">标签</th>
                 <th class="px-3 py-2 font-medium">待办</th>
                 <th class="px-3 py-2 font-medium">详情</th>
                 <th class="px-3 py-2 font-medium">创建时间</th>
@@ -495,10 +495,10 @@ async function runImport(): Promise<void> {
                   <Select
                     v-model="row.module"
                     class="ws-import-cell w-[120px]"
-                    :aria-label="`第 ${index + 1} 行模块`"
+                    :aria-label="`第 ${index + 1} 行标签`"
                     :disabled="importing || finished || !row.project"
                   >
-                    <option value="">不分模块</option>
+                    <option value="">不分标签</option>
                     <option v-for="name in moduleOptions(row)" :key="name" :value="name">{{ name }}</option>
                   </Select>
                 </td>
@@ -573,7 +573,7 @@ async function runImport(): Promise<void> {
               <tr class="text-[#6e6e73] dark:text-[#98989d]">
                 <th class="px-3 py-2 font-medium">行</th>
                 <th class="px-3 py-2 font-medium">项目</th>
-                <th class="px-3 py-2 font-medium">模块</th>
+                <th class="px-3 py-2 font-medium">标签</th>
                 <th class="px-3 py-2 font-medium">待办</th>
                 <th v-if="showCreatedColumn" class="px-3 py-2 font-medium">创建时间</th>
                 <th v-if="showReporterColumn" class="px-3 py-2 font-medium">姓名</th>

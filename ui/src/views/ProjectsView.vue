@@ -6,11 +6,12 @@ import {
   deleteProject,
   listNotes,
   listProjects,
+  listSkills,
   listTodos,
   renameModule,
   updateProject
 } from '../api'
-import type { Project, ProjectPayload, Todo } from '../types'
+import type { Project, ProjectPayload, SkillSummary, Todo } from '../types'
 import { PROJECT_STATUSES, projectStatusMeta, projectStatusOf } from '../projectStatus'
 import type { ProjectStatus } from '../projectStatus'
 import { copyText, messageOf, safeHref } from '../utils'
@@ -21,6 +22,8 @@ import Button from '../components/ui/Button.vue'
 import Input from '../components/ui/Input.vue'
 import SearchSelect from '../components/ui/SearchSelect.vue'
 import ProjectForm from '../components/ProjectForm.vue'
+import ProjectAgentsDialog from '../components/ProjectAgentsDialog.vue'
+import ProjectSkillsDialog from '../components/ProjectSkillsDialog.vue'
 import ProjectTimeline from '../components/ProjectTimeline.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Toast from '../components/Toast.vue'
@@ -53,7 +56,7 @@ const keyword = ref(takeSearchTarget())
 const initialKeyword = keyword.value.trim()
 const showFinished = ref(Boolean(initialKeyword
   && (cachedProjects ?? []).some((project) =>
-    project.title === initialKeyword && projectStatusOf(project) === 'ACCEPTED')))
+    project.title === initialKeyword && projectStatusOf(project) === 'ARCHIVED')))
 let targetVisibilityApplied = !initialKeyword
 const statusFilter = ref<ProjectStatus | ''>('')
 const statusOptions = [
@@ -65,6 +68,9 @@ const error = ref('')
 
 const formOpen = ref(false)
 const editing = ref<Project | null>(null)
+const agentsProject = ref<Project | null>(null)
+const skillsProject = ref<Project | null>(null)
+const skills = ref<SkillSummary[]>([])
 const saving = ref(false)
 const pendingDelete = ref<Project | null>(null)
 const noteBusy = ref<string | null>(null)
@@ -113,14 +119,14 @@ function matchesProjectFilters(project: Project): boolean {
 }
 
 const filteredProjects = computed(() => projects.value.filter((project) => {
-  if (!showFinished.value && projectStatusOf(project) === 'ACCEPTED') return false
+  if (!showFinished.value && projectStatusOf(project) === 'ARCHIVED') return false
   return matchesProjectFilters(project)
 }))
 
 const hiddenProjectCount = computed(() => showFinished.value
   ? 0
   : projects.value.filter((project) =>
-    projectStatusOf(project) === 'ACCEPTED' && matchesProjectFilters(project)).length)
+    projectStatusOf(project) === 'ARCHIVED' && matchesProjectFilters(project)).length)
 
 function statsOf(name: string): ProjectStats {
   return stats.value.get(name) ?? { total: 0, open: 0, done: 0, dismissed: 0 }
@@ -143,19 +149,17 @@ async function load(options: { silent?: boolean } = {}): Promise<void> {
   if (!options.silent) loading.value = true
   error.value = ''
   try {
-    const [projectList, todoList] = await Promise.all([
-      listProjects(),
-      listTodos({ size: 500 })
-    ])
+    // 项目列表先独立加载，待办或 Skill 暂时不可用时不阻塞整个项目页
+    const projectList = await listProjects()
     projects.value = projectList
     if (!targetVisibilityApplied) {
       targetVisibilityApplied = true
       showFinished.value = projectList.some((project) =>
-        project.title === initialKeyword && projectStatusOf(project) === 'ACCEPTED')
+        project.title === initialKeyword && projectStatusOf(project) === 'ARCHIVED')
     }
-    todos.value = todoList.items
     writeCache('projects', projectList)
-    writeCache('todos', { items: todoList.items, total: todoList.total })
+    loading.value = false
+    void loadStats()
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       emit('unauthorized')
@@ -164,6 +168,35 @@ async function load(options: { silent?: boolean } = {}): Promise<void> {
     error.value = messageOf(err)
   } finally {
     loading.value = false
+  }
+}
+
+async function loadStats(): Promise<void> {
+  const [todoResult, skillResult] = await Promise.allSettled([
+    listTodos({ size: 500 }),
+    listSkills()
+  ])
+  if (todoResult.status === 'fulfilled') {
+    todos.value = todoResult.value.items
+    writeCache('todos', {
+      items: todoResult.value.items,
+      total: todoResult.value.total
+    })
+  }
+  if (skillResult.status === 'fulfilled') {
+    skills.value = skillResult.value
+  }
+}
+
+function skillCount(projectName: string): number {
+  return skills.value.filter((skill) => skill.projects.includes(projectName)).length
+}
+
+async function reloadSkills(): Promise<void> {
+  try {
+    skills.value = await listSkills()
+  } catch {
+    // 关联保存成功后刷新失败不阻塞页面
   }
 }
 
@@ -242,13 +275,15 @@ function openProjectCommands(project: Project): void {
 function openProjectMenu(event: MouseEvent, project: Project): void {
   openContextMenu(event, [
     {
-      label: '查看关联笔记',
+      label: '查看关联文档',
       icon: 'note',
       disabled: noteBusy.value !== null,
       onSelect: () => void openProjectNotes(project)
     },
     { label: '查看待办', icon: 'checklist', onSelect: () => openProjectTodos(project) },
     { label: '查看关联命令', icon: 'code', onSelect: () => openProjectCommands(project) },
+    { label: '关联Skill', icon: 'module', onSelect: () => { skillsProject.value = project } },
+    { label: 'AGENTS.md', icon: 'note', onSelect: () => { agentsProject.value = project } },
     { label: '编辑', icon: 'edit', onSelect: () => openEdit(project) },
     { divider: true, label: '' },
     {
@@ -273,16 +308,16 @@ function openProjectMenu(event: MouseEvent, project: Project): void {
 function openModuleChipMenu(event: MouseEvent, project: Project, moduleName: string): void {
   openContextMenu(event, [
     {
-      label: '查看该模块待办',
+      label: '查看该标签待办',
       icon: 'filter',
       onSelect: () => emit('openTodos', { project: project.name, module: moduleName })
     },
     {
-      label: '复制模块名',
+      label: '复制标签名',
       icon: 'copy',
       onSelect: () => {
         void copyText(moduleName).then((ok) => {
-          show(ok ? '已复制模块名' : '复制失败')
+          show(ok ? '已复制标签名' : '复制失败')
         })
       }
     }
@@ -305,7 +340,7 @@ async function onModuleRenamed(from: string, to: string): Promise<void> {
     todos.value = todos.value.map((todo) =>
       todo.project === project.name && todo.module === from ? { ...todo, module: to } : todo)
     persistCache()
-    show('已重命名模块')
+    show('已重命名标签')
   } catch (err) {
     handleError(err)
   }
@@ -336,7 +371,7 @@ onMounted(() => {
       v-if="toolsCollapsed"
       v-model="keyword"
       :active="statusFilter !== ''"
-      placeholder="搜索项目、模块或备注"
+      placeholder="搜索项目、标签或备注"
       search-label="搜索项目"
       @expand="toolsCollapsed = false"
     />
@@ -352,7 +387,7 @@ onMounted(() => {
           <circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.5" />
           <path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
         </svg>
-        <Input v-model="keyword" class="ws-search pl-10" placeholder="搜索项目、模块或备注" />
+        <Input v-model="keyword" class="ws-search pl-10" placeholder="搜索项目、标签或备注" />
       </div>
       <SearchSelect
         v-model="statusFilter"
@@ -366,8 +401,8 @@ onMounted(() => {
         size="icon"
         class="rounded-full"
         :class="showFinished ? 'bg-[#007AFF]/[0.12] text-[#007AFF] dark:bg-[#0A84FF]/[0.20] dark:text-[#64B5FF]' : ''"
-        :aria-label="showFinished ? '隐藏已验收项目' : '显示已验收项目'"
-        :title="showFinished ? '隐藏已验收项目' : '显示已验收项目'"
+        :aria-label="showFinished ? '隐藏已归档项目' : '显示已归档项目'"
+        :title="showFinished ? '隐藏已归档项目' : '显示已归档项目'"
         :aria-pressed="showFinished"
         @click="showFinished = !showFinished"
       >
@@ -421,15 +456,15 @@ onMounted(() => {
       @contextmenu.prevent.stop="openEmptyMenu($event)"
     >
       <p class="ws-state-title text-[15px] font-semibold">
-        {{ hiddenProjectCount ? '已验收项目已隐藏' : (hasProjectFilters ? '没有匹配的项目' : '还没有项目') }}
+        {{ hiddenProjectCount ? '已归档项目已隐藏' : (hasProjectFilters ? '没有匹配的项目' : '还没有项目') }}
       </p>
       <p class="ws-muted text-[13px] text-[#6e6e73] dark:text-[#98989d]">
         {{ hiddenProjectCount
-          ? `当前筛选下有 ${hiddenProjectCount} 个已验收项目`
-          : (hasProjectFilters ? '换个关键词或状态试试' : '把正在做的事建成项目，集中管理模块、状态和链接') }}
+          ? `当前筛选下有 ${hiddenProjectCount} 个已归档项目`
+          : (hasProjectFilters ? '换个关键词或状态试试' : '把正在做的事建成项目，集中管理标签、状态和链接') }}
       </p>
       <Button v-if="hiddenProjectCount" class="mt-2" @click="showFinished = true">
-        显示已验收项目
+        显示已归档项目
       </Button>
       <Button v-else-if="!hasProjectFilters" class="mt-2" variant="primary" @click="openCreate">
         新建项目
@@ -458,8 +493,8 @@ onMounted(() => {
               variant="ghost"
               size="icon"
               :disabled="noteBusy !== null"
-              :aria-label="`查看 ${project.title} 的关联笔记`"
-              title="查看关联笔记"
+              :aria-label="`查看 ${project.title} 的关联文档`"
+              title="查看关联文档"
               @click.stop="openProjectNotes(project)"
             >
               <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -494,6 +529,19 @@ onMounted(() => {
                 <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4" />
                 <path d="M5 6.5L7 8L5 9.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
                 <path d="M8.5 9.5H11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+              </svg>
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              :aria-label="`编辑 ${project.title} 的 AGENTS.md`"
+              title="编辑 AGENTS.md"
+              @click.stop="agentsProject = project"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M3.5 2.5h6l3 3v8h-9z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+                <path d="M9.5 2.5v3h3" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+                <path d="M6 8.5L4.8 9.8 6 11M10 8.5l1.2 1.3L10 11" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </Button>
             <Button
@@ -541,6 +589,26 @@ onMounted(() => {
               </svg>
               Agent 创建
             </span>
+            <span
+              v-if="project.reportExcluded"
+              class="inline-flex items-center gap-1 rounded-full bg-black/[0.05] px-2 py-1 text-[11px] font-medium text-[#6e6e73] dark:bg-white/[0.08] dark:text-[#98989d]"
+              title="不进入周报、月报与年终总结"
+            >不参与汇报</span>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-colors"
+              :class="skillCount(project.name)
+                ? 'bg-[#007AFF]/[0.10] text-[#0062CC] hover:bg-[#007AFF]/[0.16] dark:bg-[#0A84FF]/[0.16] dark:text-[#64B5FF] dark:hover:bg-[#0A84FF]/[0.24]'
+                : 'bg-black/[0.04] text-[#6e6e73] hover:bg-black/[0.07] dark:bg-white/[0.06] dark:text-[#98989d] dark:hover:bg-white/[0.10]'"
+              :aria-label="`管理 ${project.title} 的关联Skill`"
+              @click.stop="skillsProject = project"
+            >
+              <svg class="h-3 w-3" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M8 2l1.2 3.1L12.3 6l-3.1 1.2L8 10.3 6.8 7.2 3.7 6l3.1-.9L8 2z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" />
+                <path d="M12.4 10.2l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5.5-1.3z" stroke="currentColor" stroke-width="1" stroke-linejoin="round" />
+              </svg>
+              Skill {{ skillCount(project.name) }}
+            </button>
           </div>
           <ProjectTimeline :entries="project.statusHistory ?? []" />
         </div>
@@ -578,6 +646,21 @@ onMounted(() => {
         </div>
       </article>
     </div>
+
+    <ProjectAgentsDialog
+      v-if="agentsProject"
+      :project="agentsProject"
+      :skills="skills"
+      @close="agentsProject = null"
+    />
+
+    <ProjectSkillsDialog
+      v-if="skillsProject"
+      :project="skillsProject"
+      :skills="skills"
+      @close="skillsProject = null"
+      @changed="reloadSkills"
+    />
 
     <ProjectForm
       v-if="formOpen"

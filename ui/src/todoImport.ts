@@ -39,7 +39,7 @@ export interface ResolveOptions {
   activeProject: string | null
   activeModule: string | null
   openTitles: string[]
-  // AI 结果：有项目就必须有模块；项目未匹配时模块无处挂靠，直接丢弃
+  // AI 结果：有项目就必须有标签；项目未匹配时标签无处挂靠，直接丢弃
   aiImport?: boolean
 }
 
@@ -169,7 +169,7 @@ type ColumnRole = 'project' | 'module' | 'title' | 'createdAt' | 'reporter'
 const HEADER_ALIASES: Record<string, ColumnRole> = {
   项目: 'project',
   project: 'project',
-  模块: 'module',
+  标签: 'module',
   module: 'module',
   待办: 'title',
   待办标题: 'title',
@@ -278,7 +278,7 @@ export function parseImport(source: string, options: ResolveOptions): ImportPrev
     if (width < 1 || width > 5) {
       return {
         ...preview,
-        error: `识别为 ${width} 列，仅支持 1 列（只有待办）、2 列（项目、待办或模块、待办）、3 列（项目、模块、待办）、4 列（项目、模块、待办、创建时间）或 5 列（项目、模块、待办、创建时间、姓名）；其他列数不导入`
+        error: `识别为 ${width} 列，仅支持 1 列（只有待办）、2 列（项目、待办或标签、待办）、3 列（项目、标签、待办）、4 列（项目、标签、待办、创建时间）或 5 列（项目、标签、待办、创建时间、姓名）；其他列数不导入`
       }
     }
   }
@@ -292,7 +292,7 @@ export function parseImport(source: string, options: ResolveOptions): ImportPrev
       return {
         ...preview,
         delimiter: chosen?.label ?? '单列',
-        error: '表头里缺少待办列；请补上待办列，或按「项目、模块、待办」粘贴'
+        error: '表头里缺少待办列；请补上待办列，或按「项目、标签、待办」粘贴'
       }
     }
     if (header) {
@@ -409,13 +409,13 @@ export function resolveRows(parsed: ParsedRow[], options: ResolveOptions, delimi
     if (!error && module) {
       if (!projectTitle) {
         if (options.aiImport) module = ''
-        else error = '模块需要项目（项目列不能为空）'
+        else error = '标签需要项目（项目列不能为空）'
       } else if (module.length > MAX_MODULE_LENGTH) {
-        error = `模块名称超过 ${MAX_MODULE_LENGTH} 个字符`
+        error = `标签名称超过 ${MAX_MODULE_LENGTH} 个字符`
       }
     }
     if (!error && options.aiImport && projectName && !module) {
-      error = '模块不能为空，请补一个模块名'
+      error = '标签不能为空，请补一个标签名'
     }
 
     let newModule = false
@@ -425,7 +425,7 @@ export function resolveRows(parsed: ParsedRow[], options: ResolveOptions, delimi
       moduleTrackers.set(projectName, tracker)
       if (!tracker.has(module)) {
         if (tracker.size >= MAX_PROJECT_MODULES) {
-          error = `项目「${projectTitle}」最多 ${MAX_PROJECT_MODULES} 个模块`
+          error = `项目「${projectTitle}」最多 ${MAX_PROJECT_MODULES} 个标签`
         } else {
           tracker.add(module)
           newModule = true

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ApiError, listProjects, listTodos, updateTodo } from '../api'
 import { readCache, writeCache } from '../cache'
 import type { Project, Todo } from '../types'
@@ -7,7 +7,7 @@ import type { NotesTarget, TodosTarget } from '../searchTarget'
 import { copyText, formatDate, messageOf, todayString } from '../utils'
 import { useToast } from '../lib/toast'
 import TodoOverview from '../components/TodoOverview.vue'
-import CompletionStats from '../components/CompletionStats.vue'
+import TodoStats from '../components/TodoStats.vue'
 import Toast from '../components/Toast.vue'
 import ContextMenu from '../components/ContextMenu.vue'
 import Button from '../components/ui/Button.vue'
@@ -22,6 +22,7 @@ const emit = defineEmits<{
   openTodos: [target: TodosTarget]
   openProjects: [title?: string]
   openNotes: [target: NotesTarget]
+  openReports: [noteName: string]
 }>()
 
 const items = ref<Todo[]>(cached?.items ?? [])
@@ -30,10 +31,51 @@ const total = ref(cached?.total ?? 0)
 const loading = ref(!cached)
 const error = ref('')
 const busy = ref<string | null>(null)
+const OVERVIEW_FILTER_KEY = 'workspace:overview-project-filter'
+
+function readOverviewFilter(): string[] | null {
+  const raw = localStorage.getItem(OVERVIEW_FILTER_KEY)
+  if (!raw) return null
+  try {
+    const value = JSON.parse(raw)
+    if (!Array.isArray(value)) return null
+    return value.filter((item): item is string => typeof item === 'string')
+  } catch {
+    return null
+  }
+}
+
+const selectedProjects = ref<string[] | null>(readOverviewFilter())
+watch(selectedProjects, (value) => {
+  if (value === null) localStorage.removeItem(OVERVIEW_FILTER_KEY)
+  else localStorage.setItem(OVERVIEW_FILTER_KEY, JSON.stringify(value))
+})
+
+const filterSet = computed(() => selectedProjects.value ? new Set(selectedProjects.value) : null)
+const filteredItems = computed(() => {
+  const set = filterSet.value
+  if (!set) return items.value
+  return items.value.filter((todo) => todo.project ? set.has(todo.project) : set.has('__none__'))
+})
+const filteredProjects = computed(() => {
+  const set = filterSet.value
+  if (!set) return projects.value
+  return projects.value.filter((project) => set.has(project.name))
+})
+
+function onFilterProjects(value: string[] | null): void {
+  if (value === null) {
+    selectedProjects.value = null
+    return
+  }
+  const universe = [...projects.value.map((project) => project.name), '__none__']
+  selectedProjects.value = universe.every((name) => value.includes(name)) ? null : value
+}
+
 const { toast, show } = useToast()
 const { menu: contextMenu, open: openContextMenu } = useContextMenu()
 
-const openItems = computed(() => items.value
+const openItems = computed(() => filteredItems.value
   .filter((todo) => !todo.completed && !todo.dismissed)
   .sort((a, b) => Number(b.pinned) - Number(a.pinned)
     || (b.createdAt ?? '').localeCompare(a.createdAt ?? '')))
@@ -104,7 +146,7 @@ function openHomeTodoMenu(event: MouseEvent, todo: Todo): void {
       onSelect: () => openTodoContext(todo)
     },
     {
-      label: '查看关联笔记',
+      label: '查看关联文档',
       icon: 'note',
       onSelect: () => emit('openNotes', { todo: todo.name })
     },
@@ -229,11 +271,15 @@ onMounted(load)
 
     <TodoOverview
       v-else
-      :todos="items"
-      :projects="projects"
+      :todos="filteredItems"
+      :projects="filteredProjects"
+      :all-projects="projects"
+      :selected-projects="selectedProjects"
+      @filter-projects="onFilterProjects"
       @open-todos="(target) => emit('openTodos', target)"
       @open-projects="(title) => emit('openProjects', title)"
       @open-notes="(target) => emit('openNotes', target)"
+      @open-reports="(name) => emit('openReports', name)"
       @todo-contextmenu="openHomeTodoMenu"
       @project-contextmenu="openHomeProjectMenu"
     />
@@ -326,12 +372,12 @@ onMounted(load)
       >仅显示最新创建的 {{ inProgress.length }} 条，其余 {{ openItems.length - inProgress.length }} 条在待办页</p>
     </section>
 
-    <CompletionStats
+    <TodoStats
       v-if="!loading && !error"
-      class="mb-4"
-      :todos="items"
-      :projects="projects"
-      :truncated="total > items.length"
+      class="mt-4 mb-4"
+      :todos="filteredItems"
+      :projects="filteredProjects"
+      :truncated="filteredItems.length < (selectedProjects ? filteredItems.length : total)"
       @open-todos="(target) => emit('openTodos', target)"
     />
 

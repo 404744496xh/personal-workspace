@@ -72,7 +72,7 @@ function apply(): void {
 </script>
 
 <template>
-  <Modal title="笔记属性" @close="emit('close')">
+  <Modal title="文档属性" @close="emit('close')">
     <form class="ws-form flex flex-col gap-4" @submit.prevent="apply">
       <div class="ws-field-row grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label class="ws-field flex min-w-0 flex-col gap-1.5">
@@ -85,7 +85,7 @@ function apply(): void {
           </Select>
         </label>
         <label class="ws-field flex min-w-0 flex-col gap-1.5">
-          <span class="text-[12px] font-medium text-[#6e6e73] dark:text-[#98989d]">模块</span>
+          <span class="text-[12px] font-medium text-[#6e6e73] dark:text-[#98989d]">标签</span>
           <Input
             v-model.trim="module"
             :disabled="!project"

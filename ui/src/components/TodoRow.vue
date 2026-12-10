@@ -140,7 +140,7 @@ function isDueToday(): boolean {
           v-if="scope"
           type="button"
           class="ws-todo-scope text-left transition-colors duration-150 hover:text-[#007AFF] hover:underline hover:underline-offset-2 dark:hover:text-[#64B5FF]"
-          title="按该项目和模块筛选"
+          title="按该项目和标签筛选"
           @click.stop="emit('filter')"
         >{{ scope }}</button>
         <span
@@ -215,8 +215,8 @@ function isDueToday(): boolean {
       <Button
         variant="ghost"
         size="icon"
-        :aria-label="`为 ${todo.title} 新建笔记`"
-        title="新建笔记"
+        :aria-label="`为 ${todo.title} 新建文档`"
+        title="新建文档"
         @click="emit('createNote')"
       >
         <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -232,8 +232,8 @@ function isDueToday(): boolean {
         variant="ghost"
         size="icon"
         :disabled="noteBusy"
-        :aria-label="`查看 ${todo.title} 的关联笔记`"
-        title="查看关联笔记"
+        :aria-label="`查看 ${todo.title} 的关联文档`"
+        title="查看关联文档"
         @click="emit('relatedNotes')"
       >
         <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">

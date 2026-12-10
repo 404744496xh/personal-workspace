@@ -25,7 +25,7 @@ const active = ref(0)
 let cancelled = false
 
 const baseOptions = computed<Option[]>(() => [
-  { value: '', label: '未分模块' },
+  { value: '', label: '未分标签' },
   ...props.options.map((value) => ({ value, label: value }))
 ])
 
@@ -34,7 +34,7 @@ const exactMatch = computed(() =>
   trimmed.value !== '' && props.options.some((value) => value === trimmed.value))
 const customOption = computed<Option | null>(() => {
   if (!trimmed.value || exactMatch.value) return null
-  return { value: trimmed.value, label: `新建模块「${trimmed.value}」`, custom: true }
+  return { value: trimmed.value, label: `新建标签「${trimmed.value}」`, custom: true }
 })
 
 const filtered = computed<Option[]>(() => {
@@ -159,7 +159,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocumentMoused
       :aria-expanded="open"
       aria-autocomplete="list"
       :disabled="disabled"
-      :placeholder="placeholder ?? '未分模块，可直接输入新模块'"
+      :placeholder="placeholder ?? '未分标签，可直接输入新标签'"
       class="h-11 w-full rounded-xl border border-black/[0.08] bg-white/80 pl-3.5 pr-9 text-[14px] text-[#1d1d1f] outline-none transition-[border-color,box-shadow,background-color] duration-200 ease-[var(--ws-ease)] placeholder:text-[#1d1d1f]/35 focus:border-[#007AFF]/50 focus:ring-[3px] focus:ring-[#007AFF]/15 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:bg-white/[0.06] dark:text-[#f5f5f7] dark:placeholder:text-[#f5f5f7]/30"
       @focus="openList"
       @input="onInput"
@@ -171,7 +171,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocumentMoused
       tabindex="-1"
       class="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-black/30 transition-colors hover:bg-black/[0.05] hover:text-black/45 focus-visible:outline-none dark:text-white/30 dark:hover:bg-white/[0.08] dark:hover:text-white/45"
       :disabled="disabled"
-      aria-label="展开模块列表"
+      aria-label="展开标签列表"
       @mousedown.prevent="openList"
     >
       <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -209,7 +209,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocumentMoused
       <p
         v-if="!filtered.length"
         class="px-3 py-2 text-[12px] text-[#6e6e73] dark:text-[#98989d]"
-      >没有匹配模块，可直接输入后保存</p>
+      >没有匹配标签，可直接输入后保存</p>
     </div>
   </div>
 </template>

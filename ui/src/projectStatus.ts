@@ -1,4 +1,10 @@
-export type ProjectStatus = 'NOT_STARTED' | 'DEV' | 'TEST' | 'RELEASED' | 'ACCEPTED'
+export type ProjectStatus =
+  | 'NOT_STARTED'
+  | 'DEV'
+  | 'TEST'
+  | 'RELEASED'
+  | 'MAINTENANCE'
+  | 'ARCHIVED'
 
 interface ProjectStatusMeta {
   value: ProjectStatus
@@ -8,6 +14,7 @@ interface ProjectStatusMeta {
   badge: string
 }
 
+// 已上线与维护中都算进行中，只有已归档默认隐藏
 export const PROJECT_STATUSES: ProjectStatusMeta[] = [
   {
     value: 'NOT_STARTED',
@@ -38,31 +45,48 @@ export const PROJECT_STATUSES: ProjectStatusMeta[] = [
     badge: 'bg-[#AF52DE]/[0.12] text-[#8944AB] dark:bg-[#BF5AF2]/[0.16] dark:text-[#BF5AF2]'
   },
   {
-    value: 'ACCEPTED',
-    label: '已验收',
-    dot: 'bg-[#34C759] dark:bg-[#30D158]',
-    text: 'text-[#248A3D] dark:text-[#30D158]',
-    badge: 'bg-[#34C759]/[0.12] text-[#248A3D] dark:bg-[#30D158]/[0.16] dark:text-[#30D158]'
+    value: 'MAINTENANCE',
+    label: '维护中',
+    dot: 'bg-[#30B0C7] dark:bg-[#40C8E0]',
+    text: 'text-[#1F7A8C] dark:text-[#40C8E0]',
+    badge: 'bg-[#30B0C7]/[0.12] text-[#1F7A8C] dark:bg-[#40C8E0]/[0.16] dark:text-[#40C8E0]'
+  },
+  {
+    value: 'ARCHIVED',
+    label: '已归档',
+    dot: 'bg-[#636366] dark:bg-[#8e8e93]',
+    text: 'text-[#636366] dark:text-[#a1a1a6]',
+    badge: 'bg-black/[0.06] text-[#636366] dark:bg-white/[0.08] dark:text-[#a1a1a6]'
   }
 ]
 
 export const DEFAULT_PROJECT_STATUS: ProjectStatus = 'NOT_STARTED'
 
-export function projectStatusMeta(status: ProjectStatus | null | undefined): ProjectStatusMeta {
-  return PROJECT_STATUSES.find((item) => item.value === status) ?? PROJECT_STATUSES[1]
+// 兼容旧数据里的 ACCEPTED：按已归档处理，避免历史项目突然变回开发中
+function normalizeStatus(value: string | null | undefined): ProjectStatus | null {
+  if (!value) return null
+  if (value === 'ACCEPTED') return 'ARCHIVED'
+  return PROJECT_STATUSES.some((item) => item.value === value)
+    ? value as ProjectStatus
+    : null
+}
+
+export function projectStatusMeta(status: ProjectStatus | string | null | undefined): ProjectStatusMeta {
+  const normalized = normalizeStatus(status)
+  return PROJECT_STATUSES.find((item) => item.value === normalized) ?? PROJECT_STATUSES[1]
 }
 
 export function projectStatusOf(
-  project: { status?: ProjectStatus | null } | null | undefined
+  project: { status?: ProjectStatus | string | null } | null | undefined
 ): ProjectStatus {
-  return project?.status ?? 'DEV'
+  return normalizeStatus(project?.status) ?? 'DEV'
 }
 
 export function todoProjectStatusOf(
-  todo: { projectStatus?: ProjectStatus | null; project: string | null },
-  projects: { name: string; status?: ProjectStatus | null }[]
+  todo: { projectStatus?: ProjectStatus | string | null; project: string | null },
+  projects: { name: string; status?: ProjectStatus | string | null }[]
 ): ProjectStatus | null {
-  if (todo.projectStatus) return todo.projectStatus
+  if (todo.projectStatus) return normalizeStatus(todo.projectStatus)
   if (!todo.project) return null
   const project = projects.find((item) => item.name === todo.project)
   return project ? projectStatusOf(project) : null

@@ -3,6 +3,10 @@ package asia.xiahan.workspace;
 import asia.xiahan.workspace.dto.BackupImportResult;
 import asia.xiahan.workspace.dto.BackupManifest;
 import asia.xiahan.workspace.dto.BackupPayload;
+import asia.xiahan.workspace.dto.NoteTemplate;
+import asia.xiahan.workspace.dto.NoteTemplateRequest;
+import asia.xiahan.workspace.dto.WorkspaceSettingsRequest;
+import asia.xiahan.workspace.dto.WorkspaceSettingsView;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import java.io.BufferedReader;
@@ -66,7 +70,7 @@ public class BackupZipService {
     private static final int MAX_MANIFEST_BYTES = 1024 * 1024;
     private static final int MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024;
     private static final int MAX_ATTACHMENTS = 2000;
-    private static final int MAX_LINE_CHARS = 1024 * 1024;
+    private static final int MAX_LINE_CHARS = 8 * 1024 * 1024;
     private static final long MAX_TOTAL_ATTACHMENT_BYTES = 1024L * 1024 * 1024;
     private static final Pattern UPLOAD_PATH =
         Pattern.compile("/upload/[^\\s()\\[\\]{}'\"<>]+");
@@ -90,6 +94,8 @@ public class BackupZipService {
     private final ExternalUrlSupplier externalUrlSupplier;
     private final Environment environment;
     private final Validator validator;
+    private final SettingsService settingsService;
+    private final NoteTemplateService noteTemplateService;
     private final HttpClient httpClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(5))
         .proxy(NO_PROXY)
@@ -97,16 +103,19 @@ public class BackupZipService {
         .build();
 
     public BackupZipService(WorkspaceDataAccess dataAccess, AttachmentService attachmentService,
-        ExternalUrlSupplier externalUrlSupplier, Environment environment, Validator validator) {
+        ExternalUrlSupplier externalUrlSupplier, Environment environment, Validator validator,
+        SettingsService settingsService, NoteTemplateService noteTemplateService) {
         this.dataAccess = dataAccess;
         this.attachmentService = attachmentService;
         this.externalUrlSupplier = externalUrlSupplier;
         this.environment = environment;
         this.validator = validator;
+        this.settingsService = settingsService;
+        this.noteTemplateService = noteTemplateService;
     }
 
-    public Mono<Path> exportZip(String owner, URI requestUri) {
-        return Mono.fromCallable(() -> exportZipBlocking(owner, requestUri))
+    public Mono<Path> exportZip(String owner, URI requestUri, WorkspaceSettingsView settings) {
+        return Mono.fromCallable(() -> exportZipBlocking(owner, requestUri, settings))
             .subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -116,7 +125,8 @@ public class BackupZipService {
             .flatMap(this::runImport);
     }
 
-    private Path exportZipBlocking(String owner, URI requestUri) throws IOException {
+    private Path exportZipBlocking(String owner, URI requestUri,
+        WorkspaceSettingsView settings) throws IOException {
         var temp = Files.createTempFile("personal-workspace-backup-", ".zip");
         temp.toFile().deleteOnExit();
         var attachmentPaths = new LinkedHashSet<String>();
@@ -138,12 +148,40 @@ public class BackupZipService {
                 collectAttachmentPaths(backup.content(), attachmentPaths);
                 noteCount += 1;
             }
+            int skillCount = writeLines(writer, "skill",
+                dataAccess.listSkills(owner), dataAccess::toBackupSkill);
+            int agentsCount = writeLines(writer, "agents",
+                dataAccess.listProjectAgents(owner), dataAccess::toBackupAgents);
+            int settingsCount = 0;
+            if (settings != null) {
+                writeLine(writer, new BackupLine("settings",
+                    JSON_MAPPER.valueToTree(toBackupSettings(settings))));
+                settingsCount = 1;
+            }
+            int templateCount = 0;
+            try {
+                var response = noteTemplateService.get(owner).block();
+                if (response != null && response.templates() != null) {
+                    for (var template : response.templates()) {
+                        writeLine(writer, new BackupLine("noteTemplate",
+                            JSON_MAPPER.valueToTree(new BackupPayload.BackupNoteTemplate(
+                                template.name(), template.content()))));
+                        templateCount += 1;
+                    }
+                }
+            } catch (Exception error) {
+                log.warn("Backup note templates skipped: {}", error.toString());
+            }
             writer.flush();
             zip.closeEntry();
             counts.put("projects", projectCount);
             counts.put("todos", todoCount);
             counts.put("commands", commandCount);
             counts.put("notes", noteCount);
+            counts.put("skills", skillCount);
+            counts.put("projectAgents", agentsCount);
+            counts.put("settings", settingsCount);
+            counts.put("noteTemplates", templateCount);
 
             var attachments = new ArrayList<BackupManifest.BackupAttachment>();
             var warnings = new ArrayList<String>();
@@ -235,12 +273,19 @@ public class BackupZipService {
             var todos = new ArrayList<BackupPayload.BackupTodo>();
             var commands = new ArrayList<BackupPayload.BackupCommand>();
             var notes = new ArrayList<BackupPayload.BackupNote>();
-            readData(zip, projects, todos, commands, notes);
+            var skills = new ArrayList<BackupPayload.BackupSkill>();
+            var agents = new ArrayList<BackupPayload.BackupAgents>();
+            var settings = new ArrayList<BackupPayload.BackupSettings>();
+            var noteTemplates = new ArrayList<BackupPayload.BackupNoteTemplate>();
+            readData(zip, projects, todos, commands, notes, skills, agents, settings,
+                noteTemplates);
             var payload = new BackupPayload("1",
                 manifest.exportedAt() == null ? Instant.now().toString() : manifest.exportedAt(),
-                todos, projects, commands, notes);
+                todos, projects, commands, notes, skills, agents,
+                settings.isEmpty() ? null : settings.get(0), noteTemplates);
             validate(payload);
-            verifyCounts(manifest, projects.size(), todos.size(), commands.size(), notes.size());
+            verifyCounts(manifest, projects.size(), todos.size(), commands.size(), notes.size(),
+                skills.size(), agents.size());
             var attachments = nullSafe(manifest.attachments());
             var totalBytes = attachments.stream()
                 .mapToLong(BackupManifest.BackupAttachment::size)
@@ -282,18 +327,68 @@ public class BackupZipService {
                     .map(note -> rewriteNote(note, urlRewrites, plan.baseUrl()))
                     .toList();                var rewrittenPayload = new BackupPayload(plan.payload().version(),
                     plan.payload().exportedAt(), plan.payload().todos(), plan.payload().projects(),
-                    plan.payload().commands(), rewrittenNotes);
+                    plan.payload().commands(), rewrittenNotes, plan.payload().skills(),
+                    plan.payload().projectAgents(), plan.payload().settings(),
+                    plan.payload().noteTemplates());
                 return dataAccess.importBackup(plan.owner(), rewrittenPayload, plan.replace());
             }))
+            .flatMap(result -> restoreSettings(plan)
+                .then(restoreNoteTemplates(plan))
+                .thenReturn(result))
             .onErrorResume(error -> Flux.fromIterable(uploaded)
                 .concatMap(attachment -> attachmentService.delete(attachment)
                     .onErrorResume(ignored -> Mono.empty()))
                 .then(Mono.error(error)));
     }
 
+    private Mono<Void> restoreSettings(ImportPlan plan) {
+        var settings = plan.payload().settings();
+        if (settings == null) {
+            return Mono.empty();
+        }
+        var request = new WorkspaceSettingsRequest(settings.collapseShortcut(),
+            settings.quickTodoShortcut(), settings.searchShortcut(), settings.aiBaseUrl(),
+            settings.aiModel(), settings.aiApiKey(), settings.reportOwnerName(),
+            settings.reportGroupName(), settings.reportRequirements(), settings.weekTemplate(),
+            settings.monthTemplate(), settings.yearTemplate(), settings.autoWeeklyEnabled(),
+            settings.autoWeeklyDay(), settings.autoWeeklyTime(), settings.autoMonthlyEnabled(),
+            settings.autoMonthlyDay(), settings.autoMonthlyTime(), settings.autoYearlyEnabled(),
+            settings.autoYearlyMonth(), settings.autoYearlyDay(), settings.autoYearlyTime());
+        return settingsService.save(plan.owner(), request)
+            .onErrorResume(error -> {
+                log.warn("Backup settings restore skipped: {}", error.toString());
+                return Mono.empty();
+            })
+            .then();
+    }
+
+    private Mono<Void> restoreNoteTemplates(ImportPlan plan) {
+        var templates = plan.payload().noteTemplates();
+        if (templates == null || templates.isEmpty()) {
+            return Mono.empty();
+        }
+        var list = templates.stream()
+            .map(template -> new NoteTemplate(template.name(), template.content()))
+            .toList();
+        return noteTemplateService.save(plan.owner(), new NoteTemplateRequest(list)).then();
+    }
+
+    private static BackupPayload.BackupSettings toBackupSettings(WorkspaceSettingsView settings) {
+        return new BackupPayload.BackupSettings(settings.collapseShortcut(),
+            settings.quickTodoShortcut(), settings.searchShortcut(), settings.aiBaseUrl(),
+            settings.aiModel(), settings.aiApiKey(), settings.reportOwnerName(),
+            settings.reportGroupName(), settings.reportRequirements(), settings.weekTemplate(),
+            settings.monthTemplate(), settings.yearTemplate(), settings.autoWeeklyEnabled(),
+            settings.autoWeeklyDay(), settings.autoWeeklyTime(), settings.autoMonthlyEnabled(),
+            settings.autoMonthlyDay(), settings.autoMonthlyTime(), settings.autoYearlyEnabled(),
+            settings.autoYearlyMonth(), settings.autoYearlyDay(), settings.autoYearlyTime());
+    }
+
     private void readData(ZipFile zip, List<BackupPayload.BackupProject> projects,
         List<BackupPayload.BackupTodo> todos, List<BackupPayload.BackupCommand> commands,
-        List<BackupPayload.BackupNote> notes) throws IOException {
+        List<BackupPayload.BackupNote> notes, List<BackupPayload.BackupSkill> skills,
+        List<BackupPayload.BackupAgents> agents, List<BackupPayload.BackupSettings> settings,
+        List<BackupPayload.BackupNoteTemplate> noteTemplates) throws IOException {
         var entry = zip.getEntry(DATA_ENTRY);
         if (entry == null) {
             throw ApiException.badRequest("备份包缺少数据文件");
@@ -326,6 +421,16 @@ public class BackupZipService {
                             JSON_MAPPER.treeToValue(record.data(), BackupPayload.BackupCommand.class));
                         case "note" -> notes.add(
                             JSON_MAPPER.treeToValue(record.data(), BackupPayload.BackupNote.class));
+                        case "skill" -> skills.add(
+                            JSON_MAPPER.treeToValue(record.data(), BackupPayload.BackupSkill.class));
+                        case "agents" -> agents.add(
+                            JSON_MAPPER.treeToValue(record.data(), BackupPayload.BackupAgents.class));
+                        case "settings" -> settings.add(
+                            JSON_MAPPER.treeToValue(record.data(),
+                                BackupPayload.BackupSettings.class));
+                        case "noteTemplate" -> noteTemplates.add(
+                            JSON_MAPPER.treeToValue(record.data(),
+                                BackupPayload.BackupNoteTemplate.class));
                         default -> throw ApiException.badRequest(
                             "备份数据第 " + lineNumber + " 行类型不支持");
                     }
@@ -352,13 +457,15 @@ public class BackupZipService {
     }
 
     private void verifyCounts(BackupManifest manifest, int projects, int todos, int commands,
-        int notes) {
+        int notes, int skills, int agents) {
         var counts = manifest.counts();
         if (counts == null) {
             return;
         }
         checkCount("projects", counts.get("projects"), projects);
         checkCount("todos", counts.get("todos"), todos);
+        checkCount("skills", counts.get("skills"), skills);
+        checkCount("projectAgents", counts.get("projectAgents"), agents);
         checkCount("commands", counts.get("commands"), commands);
         checkCount("notes", counts.get("notes"), notes);
     }

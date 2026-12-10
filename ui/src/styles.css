@@ -877,3 +877,59 @@ body.ws-todo-dragging .ws-todo-drag-source {
 #workspace-app .ws-import-bar-pulse {
   animation: ws-import-bar-pulse 1.4s ease-in-out infinite;
 }
+
+#workspace-app .ws-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  color: #6e6e73;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+#workspace-app .ws-icon-btn:hover {
+  background: rgba(0, 0, 0, 0.05);
+  color: #1d1d1f;
+}
+
+#workspace-app .ws-icon-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.25);
+}
+
+#workspace-app[data-ws-theme="dark"] .ws-icon-btn {
+  color: rgba(245, 245, 247, 0.62);
+}
+
+#workspace-app[data-ws-theme="dark"] .ws-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5f5f7;
+}
+
+#workspace-app .ws-time-input {
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: rgba(255, 255, 255, 0.8);
+  padding: 0 8px;
+  font-size: 12px;
+  color: #1d1d1f;
+  outline: none;
+}
+
+#workspace-app .ws-time-input:focus {
+  border-color: rgba(0, 122, 255, 0.5);
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.15);
+}
+
+#workspace-app[data-ws-theme="dark"] .ws-time-input {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f5f5f7;
+}
+
+#workspace-app .ws-overview-filter::-webkit-details-marker {
+  display: none;
+}

@@ -28,7 +28,7 @@ export interface Project {
   name: string
   title: string
   modules: string[]
-  status: 'NOT_STARTED' | 'DEV' | 'TEST' | 'RELEASED' | 'ACCEPTED'
+  status: 'NOT_STARTED' | 'DEV' | 'TEST' | 'RELEASED' | 'MAINTENANCE' | 'ARCHIVED'
   note: string | null
   links: string[]
   tags: string[]
@@ -66,6 +66,37 @@ export interface QuickCommand {
   note: string | null
   category: string | null
   tags: string[]
+}
+
+export interface SkillSummary {
+  name: string
+  title: string
+  slug: string
+  description: string | null
+  projects: string[]
+  tags: string[]
+  fileCount: number
+  totalSize: number
+  updatedAt: string
+}
+
+export interface SkillFile {
+  path: string
+  size: number
+  contentType: string
+  text: boolean
+  content: string
+}
+
+export interface Skill extends SkillSummary {
+  content: string
+  files: SkillFile[]
+}
+
+export interface ProjectAgents {
+  project: string
+  content: string
+  updatedAt: string | null
 }
 
 export interface SearchHit {
@@ -212,6 +243,22 @@ export class WorkspaceApi {
 
   listCommands(): Promise<QuickCommand[]> {
     return this.request<QuickCommand[]>('/commands')
+  }
+
+  listSkills(params: { keyword?: string; project?: string } = {}): Promise<SkillSummary[]> {
+    const query = new URLSearchParams()
+    if (params.keyword) query.set('keyword', params.keyword)
+    if (params.project) query.set('project', params.project)
+    const suffix = query.toString()
+    return this.request<SkillSummary[]>(`/skills${suffix ? `?${suffix}` : ''}`)
+  }
+
+  getSkill(name: string): Promise<Skill> {
+    return this.request<Skill>(`/skills/${encodeURIComponent(name)}`)
+  }
+
+  getProjectAgents(name: string): Promise<ProjectAgents> {
+    return this.request<ProjectAgents>(`/projects/${encodeURIComponent(name)}/agents`)
   }
 
   search(q: string): Promise<{ q: string; hits: SearchHit[] }> {

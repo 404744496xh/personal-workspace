@@ -4,7 +4,7 @@ import 'vditor/dist/index.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { Note, NotePayload, NoteTemplate, Project, Todo } from '../types'
 import { copyText, messageOf } from '../utils'
-import { uploadImage } from '../api'
+import { uploadImage, aiEditNote } from '../api'
 import { openPostEditor } from '../articles'
 import { applyMermaidTheme } from '../mermaidTheme'
 import { loadVditor, VDITOR_CDN, VDITOR_CONTENT_THEME, type VditorCtor } from '../vditor'
@@ -13,6 +13,7 @@ import Button from './ui/Button.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import ContextMenu from './ContextMenu.vue'
 import NotePropsDialog from './NotePropsDialog.vue'
+import Modal from './ui/Modal.vue'
 
 const props = defineProps<{
   note: Note | null
@@ -26,6 +27,7 @@ const props = defineProps<{
   defaultProject?: string
   defaultModule?: string
   defaultTodo?: string
+  hideArticle?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -62,6 +64,11 @@ const findIndex = ref(0)
 const findTotal = ref(0)
 const findInput = ref<HTMLInputElement | null>(null)
 const propsOpen = ref(false)
+const aiEditOpen = ref(false)
+const aiInstruction = ref('')
+const aiEditing = ref(false)
+const aiPreview = ref<string | null>(null)
+const aiError = ref('')
 const confirmDiscard = ref(false)
 const localError = ref('')
 const uploading = ref(0)
@@ -69,6 +76,44 @@ const ready = ref(false)
 const { menu: articleMenu, open: openArticleMenu } = useContextMenu()
 const { menu: editorMenu, open: openEditorMenu } = useContextMenu()
 const { menu: blockMenu, open: openBlockMenu } = useContextMenu()
+
+function openAiEdit(): void {
+  aiInstruction.value = ''
+  aiPreview.value = null
+  aiError.value = ''
+  aiEditOpen.value = true
+}
+
+async function runAiEdit(): Promise<void> {
+  const instruction = aiInstruction.value.trim()
+  if (!instruction || aiEditing.value) return
+  const current = ready.value ? (vditor.value?.getValue() ?? content.value) : content.value
+  if (!current.trim()) return
+  aiEditing.value = true
+  aiError.value = ''
+  try {
+    const result = await aiEditNote({
+      title: title.value.trim() || undefined,
+      content: current,
+      instruction
+    })
+    aiPreview.value = result.content
+  } catch (error) {
+    aiError.value = messageOf(error)
+  } finally {
+    aiEditing.value = false
+  }
+}
+
+function applyAiEdit(): void {
+  const next = aiPreview.value
+  if (!next) return
+  content.value = next
+  if (ready.value) vditor.value?.setValue(next)
+  aiEditOpen.value = false
+  aiPreview.value = null
+  aiInstruction.value = ''
+}
 
 // 块左侧的「+ / 拖拽柄」：悬停显示，+ 插块，拖拽或菜单调整顺序
 const GUTTER_WIDTH = 48
@@ -1079,7 +1124,7 @@ function discardAndClose(): void {
 async function submit(): Promise<void> {
   if (props.saving || !ready.value) return
   if (!title.value.trim()) {
-    localError.value = '请输入笔记标题'
+    localError.value = '请输入文档标题'
     return
   }
   localError.value = ''
@@ -1092,7 +1137,7 @@ async function submit(): Promise<void> {
 async function exportPost(): Promise<void> {
   if (props.saving || props.exporting || !ready.value) return
   if (!title.value.trim()) {
-    localError.value = '请输入笔记标题'
+    localError.value = '请输入文档标题'
     return
   }
   localError.value = ''
@@ -1320,8 +1365,8 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="ws-note-props flex min-h-9 min-w-0 flex-wrap items-center gap-1.5 rounded-full px-3 text-left text-[12px] text-[#6e6e73] transition-colors duration-150 hover:bg-black/[0.04] dark:text-[#98989d] dark:hover:bg-white/[0.06]"
-        title="编辑项目、模块与待办"
-        aria-label="编辑笔记属性"
+        title="编辑项目、标签与待办"
+        aria-label="编辑文档属性"
         @click="propsOpen = true"
       >
         <template v-if="propsSummary.length">
@@ -1331,7 +1376,7 @@ onBeforeUnmount(() => {
             class="rounded-full bg-black/[0.05] px-2 py-0.5 font-medium dark:bg-white/[0.08]"
           >{{ item }}</span>
         </template>
-        <span v-else>添加项目 / 模块 / 待办</span>
+        <span v-else>添加项目 / 标签 / 待办</span>
         <svg class="h-3.5 w-3.5 shrink-0 opacity-40" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path
             d="M10.8 2.6a1.4 1.4 0 012 2L5 12.4l-2.6.6.6-2.6 7.8-7.8z"
@@ -1350,6 +1395,7 @@ onBeforeUnmount(() => {
           {{ autoStatus }}
         </span>
         <Button
+          v-if="!hideArticle"
           variant="ghost"
           size="sm"
           class="ws-note-article"
@@ -1392,6 +1438,14 @@ onBeforeUnmount(() => {
         <Button
           variant="ghost"
           size="sm"
+          class="ws-note-ai-edit"
+          :disabled="!content.trim() || aiEditing"
+          title="让 AI 按你的修改意见改写正文"
+          @click="openAiEdit"
+        >AI 修改</Button>
+        <Button
+          variant="ghost"
+          size="sm"
           class="ws-note-summary"
           :disabled="summaryBusy || !content.trim()"
           @click="emit('summary', { title: title.trim(), content })"
@@ -1410,8 +1464,8 @@ onBeforeUnmount(() => {
       class="ws-note-editor-title w-full border-0 bg-transparent px-6 pb-2 pt-4 text-[26px] font-semibold tracking-[-0.02em] text-[#1d1d1f] outline-none placeholder:text-black/25 dark:text-[#f5f5f7] dark:placeholder:text-white/25"
       maxlength="200"
       autocomplete="off"
-      placeholder="笔记标题"
-      aria-label="笔记标题"
+      placeholder="文档标题"
+      aria-label="文档标题"
       @keydown.enter.prevent="focusEditor"
     />
 
@@ -1627,6 +1681,46 @@ onBeforeUnmount(() => {
     </div>
   </div>
 
+  <Modal
+    v-if="aiEditOpen"
+    title="AI 修改文档"
+    class="ws-note-ai-dialog"
+    @close="aiEditOpen = false"
+  >
+    <div v-if="!aiPreview" class="flex flex-col gap-3">
+      <p class="text-[12px] text-[#6e6e73] dark:text-[#98989d]">
+        描述你想怎么改，例如「压缩到 500 字」「把第二节改成表格」「统一成更正式的语气」。AI 只改正文，不改标题和属性。
+      </p>
+      <textarea
+        v-model="aiInstruction"
+        class="min-h-28 w-full resize-y rounded-xl border border-black/[0.08] bg-white/70 px-3 py-2 text-[13px] leading-relaxed text-[#1d1d1f] outline-none transition-colors focus:border-[#007AFF]/50 dark:border-white/10 dark:bg-white/[0.04] dark:text-[#f5f5f7]"
+        placeholder="例如：把风险部分改成表格，并补充测试验证结果"
+        maxlength="2000"
+      ></textarea>
+      <p v-if="aiError" class="text-[12px] text-[#FF3B30]" role="alert">{{ aiError }}</p>
+      <div class="flex justify-end gap-2">
+        <Button variant="ghost" size="sm" :disabled="aiEditing" @click="aiEditOpen = false">取消</Button>
+        <Button
+          variant="primary"
+          size="sm"
+          :disabled="aiEditing || !aiInstruction.trim()"
+          @click="runAiEdit"
+        >{{ aiEditing ? 'AI 修改中…' : '生成修改' }}</Button>
+      </div>
+    </div>
+    <div v-else class="flex flex-col gap-3">
+      <p class="text-[12px] text-[#6e6e73] dark:text-[#98989d]">
+        下面是修改后的正文，应用后会替换编辑器内容；不满意可以返回重新提意见。
+      </p>
+      <pre class="max-h-[52vh] overflow-auto whitespace-pre-wrap rounded-xl border border-black/[0.06] bg-black/[0.03] p-3 text-[12px] leading-relaxed text-[#1d1d1f] dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-[#f5f5f7]">{{ aiPreview }}</pre>
+      <p v-if="aiError" class="text-[12px] text-[#FF3B30]" role="alert">{{ aiError }}</p>
+      <div class="flex justify-end gap-2">
+        <Button variant="ghost" size="sm" @click="aiPreview = null">返回修改</Button>
+        <Button variant="primary" size="sm" @click="applyAiEdit">应用修改</Button>
+      </div>
+    </div>
+  </Modal>
+
   <NotePropsDialog
     v-if="propsOpen"
     :project="project"
@@ -1640,8 +1734,8 @@ onBeforeUnmount(() => {
 
   <ConfirmDialog
     v-if="confirmDiscard"
-    title="放弃新笔记"
-    message="新笔记还没有标题，无法自动保存，确定放弃？"
+    title="放弃新文档"
+    message="新文档还没有标题，无法自动保存，确定放弃？"
     confirm-text="放弃"
     @confirm="discardAndClose"
     @close="confirmDiscard = false"

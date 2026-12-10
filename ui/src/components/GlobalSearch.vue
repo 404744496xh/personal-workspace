@@ -13,7 +13,7 @@ const TYPE_LABELS: Record<SearchType, string> = {
   todo: '待办',
   project: '项目',
   command: '命令',
-  note: '笔记'
+  note: '文档'
 }
 const TYPE_ORDER: SearchType[] = ['todo', 'project', 'command', 'note']
 

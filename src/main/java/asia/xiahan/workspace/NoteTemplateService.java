@@ -91,7 +91,7 @@ public class NoteTemplateService {
             return List.of();
         }
         if (request.templates().size() > MAX_TEMPLATES) {
-            throw ApiException.badRequest("笔记模板最多 " + MAX_TEMPLATES + " 个");
+            throw ApiException.badRequest("文档模板最多 " + MAX_TEMPLATES + " 个");
         }
         var templates = new ArrayList<NoteTemplate>();
         var names = new LinkedHashSet<String>();

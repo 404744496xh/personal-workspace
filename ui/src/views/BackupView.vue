@@ -109,7 +109,7 @@ function confirmZipReplace(): void {
         <div class="min-w-0">
           <h3 class="text-[16px] font-semibold tracking-[-0.01em]">完整备份</h3>
           <p class="mt-1 max-w-[760px] text-[13px] leading-relaxed text-[#6e6e73] dark:text-[#98989d]">
-            ZIP 包含待办、项目、命令、笔记，以及笔记正文引用的图片附件。导入时会重新上传图片并改写地址，适合完整迁移；支持合并或覆盖导入，单包最大 512MB。
+            ZIP 包含待办、项目、命令、文档、Skill 包、项目 AGENTS、文档模板与设置，以及文档正文引用的图片附件。设置与文档模板按当前账号导出 / 导入；导入时会重新上传图片并改写地址，适合完整迁移；支持合并或覆盖导入，单包最大 512MB。
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
@@ -159,7 +159,7 @@ function confirmZipReplace(): void {
       class="ws-backup-result mt-4 rounded-[18px] border border-[#34C759]/25 bg-[#34C759]/[0.08] px-6 py-4 text-[13px] text-[#1d1d1f] dark:text-[#f5f5f7]"
     >
       导入完成：待办 {{ result.todos }}、项目 {{ result.projects }}、命令 {{ result.commands }}、
-      笔记 {{ result.notes }}。
+      文档 {{ result.notes }}、Skill {{ result.skills }}、AGENTS {{ result.projectAgents }}。
     </section>
 
     <section
@@ -167,18 +167,18 @@ function confirmZipReplace(): void {
     >
       <h3 class="text-[15px] font-semibold">备份内容</h3>
       <ul class="mt-2 space-y-1.5 text-[13px] text-[#6e6e73] dark:text-[#98989d]">
-        <li>待办：标题、详情、优先级、项目/模块、截止日期、完成时间</li>
-        <li>项目：名称、模块、状态、备注、关联链接</li>
+        <li>待办：标题、详情、优先级、项目/标签、截止日期、完成时间</li>
+        <li>项目：名称、标签、状态、备注、关联链接</li>
         <li>命令：名称、分类、命令内容、备注</li>
-        <li>笔记：标题、Markdown 正文、关联项目/模块/待办/文章</li>
-        <li>笔记引用的图片附件会一并打包</li>
+        <li>文档：标题、Markdown 正文、关联项目/标签/待办/文章</li>
+        <li>文档引用的图片附件会一并打包</li>
       </ul>
     </section>
 
     <ConfirmDialog
       v-if="zipReplaceConfirm"
       title="覆盖导入完整备份"
-      message="这将先删除当前账号的所有待办、项目、命令和笔记，再导入 ZIP 内容。确定继续？"
+      message="这将先删除当前账号的所有待办、项目、命令和文档，再导入 ZIP 内容。确定继续？"
       confirm-text="覆盖导入"
       @confirm="confirmZipReplace"
       @close="zipReplaceConfirm = false"

@@ -14,6 +14,7 @@ import {
   type Todo,
   type TodoPayload
 } from './api.js'
+import { normalizeTitle, SIMILARITY_THRESHOLD, titleSimilarity } from './similarity.js'
 
 const BASE_URL = (process.env.WORKSPACE_BASE_URL ?? 'https://www.xiahan.asia').replace(/\/+$/, '')
 
@@ -53,7 +54,7 @@ const blankToNull = (value: string | null | undefined): string | null => {
 
 const statusEnum = ['ALL', 'OPEN', 'DONE', 'DISMISSED'] as const
 const priorityEnum = ['HIGH', 'MEDIUM', 'LOW'] as const
-const projectStatusEnum = ['NOT_STARTED', 'DEV', 'TEST', 'RELEASED', 'ACCEPTED'] as const
+const projectStatusEnum = ['NOT_STARTED', 'DEV', 'TEST', 'RELEASED', 'MAINTENANCE', 'ARCHIVED'] as const
 
 async function resolveProject(ref: string | null | undefined): Promise<Project | null> {
   if (ref == null || ref.trim() === '') return null
@@ -79,7 +80,7 @@ async function resolveProject(ref: string | null | undefined): Promise<Project |
 async function ensureModule(project: Project | null, module: string | null): Promise<void> {
   if (!project || !module || project.modules.includes(module)) return
   if (project.modules.length >= 20) {
-    throw new Error(`项目「${project.title}」的模块已达 20 个上限，无法自动加入「${module}」。`)
+    throw new Error(`项目「${project.title}」的标签已达 20 个上限，无法自动加入「${module}」。`)
   }
   const updated = await api.updateProject(project.name, {
     title: project.title,
@@ -182,14 +183,22 @@ async function collectTodos(
   return collected
 }
 
-const normalizeTitle = (value: string): string =>
-  value.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
-
-async function findDuplicateTodo(project: string | null, title: string): Promise<Todo | null> {
+async function findDuplicateTodos(
+  project: string | null,
+  title: string
+): Promise<{ exact: Todo | null; similar: Todo[] }> {
   const todos = await collectTodos({ status: 'ALL' }, () => false)
   const needle = normalizeTitle(title)
-  return todos.find((todo) => (todo.project ?? null) === project
-    && normalizeTitle(todo.title) === needle) ?? null
+  const scoped = todos.filter((todo) => (todo.project ?? null) === project)
+  const exact = scoped.find((todo) => normalizeTitle(todo.title) === needle) ?? null
+  const similar = scoped
+    .filter((todo) => exact === null || todo.name !== exact.name)
+    .map((todo) => ({ todo, score: titleSimilarity(todo.title, title) }))
+    .filter((entry) => entry.score >= SIMILARITY_THRESHOLD)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3)
+    .map((entry) => entry.todo)
+  return { exact, similar }
 }
 
 server.registerTool(
@@ -198,13 +207,13 @@ server.registerTool(
     title: '查询待办',
     description:
       '查询个人工作台待办。status 默认 OPEN（未完成）；project 可传项目 name 或标题，' +
-      '「未关联」表示未分类；module 传「未分组」表示无模块；返回 name 供 update_todo 使用。',
+      '「未关联」表示未分类；module 传「未分组」表示无标签；返回 name 供 update_todo 使用。',
     inputSchema: {
       status: z.enum(statusEnum).optional().default('OPEN').describe('完成状态筛选'),
       priority: z.enum(priorityEnum).optional().describe('优先级筛选'),
       keyword: z.string().max(100).optional().describe('按标题、详情或姓名搜索'),
       project: z.string().max(200).optional().describe('项目 name 或标题；「未关联」= 未分类'),
-      module: z.string().max(32).optional().describe('模块名；「未分组」= 无模块'),
+      module: z.string().max(32).optional().describe('标签名；「未分组」= 无标签'),
       limit: z.number().int().min(1).max(200).optional().default(30).describe('最多返回几条')
     },
     annotations: { readOnlyHint: true }
@@ -261,8 +270,8 @@ server.registerTool(
     title: '记录已完成待办',
     description:
       'Agent 记录已完成工作专用：只创建已完成（completed 必须为 true）且来源为 AGENT 的待办。' +
-      '创建前会在同项目下按标题自动去重（忽略空格与标点），已有相同待办时拒绝创建，' +
-      '请改用 update_todo 补充已有待办。project 传项目 name 或标题，不传即未分类；' +
+      '创建前会在同项目下查重：标题相同直接拒绝，标题相似会列出疑似待办要求确认。' +
+      'project 传项目 name 或标题，不传即未分类；' +
       'module 不存在时会自动加入项目。待办会记录项目当前状态快照；priority 默认 MEDIUM。',
     inputSchema: {
       title: z.string().min(1).max(200).describe('中文一句话，写“业务上做成了什么”'),
@@ -278,7 +287,7 @@ server.registerTool(
       pinned: z.boolean().optional().describe('加入今日聚焦'),
       createdAt: z.string().max(40).optional().describe('创建时间，默认服务器当前时间'),
       allowDuplicate: z.boolean().optional().default(false)
-        .describe('同项目已有相同标题时仍强制新建，默认 false')
+        .describe('同项目已有相同或相似标题时仍强制新建，默认 false')
     }
   },
   async (input) => {
@@ -288,17 +297,27 @@ server.registerTool(
     }
     const project = await resolveProject(input.project)
     if (!project && blankToNull(input.module)) {
-      throw new Error('未分类待办不能设置模块，请先指定 project。')
+      throw new Error('未分类待办不能设置标签，请先指定 project。')
     }
     const module = project ? blankToNull(input.module) : null
     await ensureModule(project, module)
     const title = input.title.trim()
-    const duplicate = await findDuplicateTodo(project?.name ?? null, title)
-    if (duplicate && !input.allowDuplicate) {
+    const { exact, similar } = await findDuplicateTodos(project?.name ?? null, title)
+    if (!input.allowDuplicate && exact) {
       throw new Error(
-        `已存在相同待办「${duplicate.title}」（name=${duplicate.name}，`
-        + `${duplicate.completed ? '已完成' : '未完成'}）。`
+        `已存在相同待办「${exact.title}」（name=${exact.name}，`
+        + `${exact.completed ? '已完成' : '未完成'}）。`
         + '请改用 update_todo 补充详情或确认完成；确需再记一条请传 allowDuplicate=true。'
+      )
+    }
+    if (!input.allowDuplicate && similar.length > 0) {
+      const list = similar
+        .map((todo) => `「${todo.title}」(name=${todo.name})`)
+        .join('、')
+      throw new Error(
+        `发现相似待办：${list}。`
+        + '如果本次就是同一件事，请改用 update_todo 补充详情，不要新建；'
+        + '确认是不同工作，再传 allowDuplicate=true 重新创建。'
       )
     }
     const created = await api.createTodo({
@@ -324,8 +343,8 @@ server.registerTool(
   {
     title: '更新待办',
     description:
-      '更新待办，只传要改的字段。project 传 null 移到未分类；module 传 null 清除模块；' +
-      'completed / dismissed / pinned 分别控制完成、不用处理、今日聚焦；改项目或模块会自动加入缺失模块。',
+      '更新待办，只传要改的字段。project 传 null 移到未分类；module 传 null 清除标签；' +
+      'completed / dismissed / pinned 分别控制完成、不用处理、今日聚焦；改项目或标签会自动加入缺失标签。',
     inputSchema: {
       name: z.string().min(1).describe('待办 name'),
       title: z.string().min(1).max(200).optional(),
@@ -362,7 +381,7 @@ server.registerTool(
     }
     const effectiveProject = projectChanged ? nextProject?.name ?? null : current.project
     if (nextModule && !effectiveProject) {
-      throw new Error('未分类待办不能设置模块，请先指定 project。')
+      throw new Error('未分类待办不能设置标签，请先指定 project。')
     }
     await ensureModule(nextProject ?? null, nextModule)
 
@@ -390,8 +409,8 @@ server.registerTool(
   {
     title: '查询项目',
     description:
-      '列出项目及其模块、项目状态（NOT_STARTED/DEV/TEST/RELEASED/ACCEPTED）、备注与链接。' +
-      '可用 keyword 过滤标题或模块，用 status 过滤状态。',
+      '列出项目及其标签、项目状态（NOT_STARTED/DEV/TEST/RELEASED/MAINTENANCE/ARCHIVED）、备注与链接。' +
+      '可用 keyword 过滤标题或标签，用 status 过滤状态。',
     inputSchema: {
       keyword: z.string().max(100).optional(),
       status: z.enum(projectStatusEnum).optional(),
@@ -460,7 +479,7 @@ server.registerTool(
     title: '更新项目',
     description:
       '更新项目，project 传 name 或标题，只传要改的字段。改 status 会推进项目阶段；' +
-      'modules 是完整的新模块列表（不是增量）。已验收项目会导致其待办在列表默认隐藏。',
+      'modules 是完整的新标签列表（不是增量）。已归档项目会导致其待办在列表默认隐藏。',
     inputSchema: {
       project: z.string().min(1).max(200).describe('项目 name 或标题'),
       title: z.string().min(1).max(200).optional(),
@@ -489,8 +508,8 @@ server.registerTool(
 server.registerTool(
   'rename_project_module',
   {
-    title: '重命名项目模块',
-    description: '重命名项目下的模块，并同步该项目待办里的模块名。',
+    title: '重命名项目标签',
+    description: '重命名项目下的标签，并同步该项目待办里的标签名。',
     inputSchema: {
       project: z.string().min(1).max(200).describe('项目 name 或标题'),
       from: z.string().min(1).max(32),
@@ -507,8 +526,8 @@ server.registerTool(
 server.registerTool(
   'list_notes',
   {
-    title: '查询笔记',
-    description: '按关键词搜索笔记（服务端搜索标题与正文），返回摘要；project/module 可再过滤。',
+    title: '查询文档',
+    description: '按关键词搜索文档（服务端搜索标题与正文），返回摘要；project/module 可再过滤。',
     inputSchema: {
       keyword: z.string().max(200).optional(),
       project: z.string().max(200).optional().describe('项目 name 或标题'),
@@ -536,10 +555,10 @@ server.registerTool(
 server.registerTool(
   'get_note',
   {
-    title: '读取笔记',
-    description: '按 name 读取笔记全文（Markdown）与属性。',
+    title: '读取文档',
+    description: '按 name 读取文档全文（Markdown）与属性。',
     inputSchema: {
-      name: z.string().min(1).describe('笔记 name')
+      name: z.string().min(1).describe('文档 name')
     },
     annotations: { readOnlyHint: true }
   },
@@ -549,9 +568,9 @@ server.registerTool(
 server.registerTool(
   'create_note',
   {
-    title: '新建笔记',
+    title: '新建文档',
     description:
-      '新建笔记，content 为 Markdown。project 传项目 name 或标题；module 不存在时会自动加入项目。' +
+      '新建文档，content 为 Markdown。project 传项目 name 或标题；module 不存在时会自动加入项目。' +
       'todos 传关联待办的 name 列表。',
     inputSchema: {
       title: z.string().min(1).max(200),
@@ -566,7 +585,7 @@ server.registerTool(
   async (input) => {
     const project = await resolveProject(input.project)
     if (!project && blankToNull(input.module)) {
-      throw new Error('未分类笔记不能设置模块，请先指定 project。')
+      throw new Error('未分类文档不能设置标签，请先指定 project。')
     }
     const module = project ? blankToNull(input.module) : null
     await ensureModule(project, module)
@@ -596,12 +615,12 @@ server.registerTool(
 server.registerTool(
   'update_note',
   {
-    title: '更新笔记',
+    title: '更新文档',
     description:
-      '更新笔记，只传要改的字段。project 传 null 清除项目；module 传 null 清除模块；' +
+      '更新文档，只传要改的字段。project 传 null 清除项目；module 传 null 清除标签；' +
       'todos 是完整的关联待办 name 列表。',
     inputSchema: {
-      name: z.string().min(1).describe('笔记 name'),
+      name: z.string().min(1).describe('文档 name'),
       title: z.string().min(1).max(200).optional(),
       content: z.string().max(200000).nullable().optional(),
       summary: z.string().max(1000).nullable().optional(),
@@ -631,7 +650,7 @@ server.registerTool(
     }
     const effectiveProject = projectChanged ? nextProject?.name ?? null : current.project
     if (nextModule && !effectiveProject) {
-      throw new Error('未分类笔记不能设置模块，请先指定 project。')
+      throw new Error('未分类文档不能设置标签，请先指定 project。')
     }
     await ensureModule(nextProject ?? null, nextModule)
     const payload: NotePayload = {
@@ -662,7 +681,7 @@ server.registerTool(
   'list_commands',
   {
     title: '查询快捷命令',
-    description: '列出个人工作台的快捷命令，可按标题、命令内容、备注、分类或标签过滤。',
+    description: '列出个人工作台的快捷命令，可按标题、命令内容、备注、分类或标记过滤。',
     inputSchema: {
       keyword: z.string().max(100).optional(),
       limit: z.number().int().min(1).max(200).optional().default(50)
@@ -693,7 +712,7 @@ server.registerTool(
   'search',
   {
     title: '全局搜索',
-    description: '在工作台内全局搜索项目、模块、待办、笔记和命令，返回命中的类型与 name。',
+    description: '在工作台内全局搜索项目、标签/标记、待办、文档和命令，返回命中的类型与 name。',
     inputSchema: {
       q: z.string().min(1).max(100),
       limit: z.number().int().min(1).max(100).optional().default(30)
@@ -707,6 +726,85 @@ server.registerTool(
       count: Math.min(result.hits.length, limit ?? 30),
       hits: result.hits.slice(0, limit ?? 30)
     })
+  }
+)
+
+server.registerTool(
+  'list_skills',
+  {
+    title: '查询Skill',
+    description:
+      '列出工作台Skill 包，返回名称、slug、描述、关联项目与文件数；keyword 搜索名称/描述，project 传项目 name 或标题。',
+    inputSchema: {
+      keyword: z.string().max(200).optional(),
+      project: z.string().max(200).optional().describe('项目 name 或标题'),
+      limit: z.number().int().min(1).max(200).optional().default(50)
+    },
+    annotations: { readOnlyHint: true }
+  },
+  async ({ keyword, project, limit }) => {
+    const projectName = project ? (await resolveProject(project))?.name : undefined
+    const skills = await api.listSkills({ keyword: keyword?.trim(), project: projectName })
+    return ok({
+      count: Math.min(skills.length, limit ?? 50),
+      total: skills.length,
+      items: skills.slice(0, limit ?? 50)
+    })
+  }
+)
+
+server.registerTool(
+  'get_skill',
+  {
+    title: '读取Skill',
+    description:
+      '按 name、slug 或标题读取Skill 包，返回 SKILL.md 正文与全部文件内容（文本为原文，二进制为 base64）。',
+    inputSchema: {
+      ref: z.string().min(1).max(200).describe('Skill name、slug 或标题')
+    },
+    annotations: { readOnlyHint: true }
+  },
+  async ({ ref }) => {
+    const key = ref.trim()
+    const skills = await api.listSkills()
+    const match = skills.find((skill) =>
+      skill.name === key || skill.slug === key || skill.title === key)
+    if (!match) throw new Error(`Skill不存在：${key}`)
+    return ok(await api.getSkill(match.name))
+  }
+)
+
+server.registerTool(
+  'list_project_skills',
+  {
+    title: '查询项目Skill',
+    description: '列出某个项目关联的Skill 包；project 传项目 name 或标题。',
+    inputSchema: {
+      project: z.string().min(1).max(200).describe('项目 name 或标题')
+    },
+    annotations: { readOnlyHint: true }
+  },
+  async ({ project }) => {
+    const current = await resolveProject(project)
+    if (!current) throw new Error('请提供项目 name 或标题。')
+    return ok({ project: current.name, items: await api.listSkills({ project: current.name }) })
+  }
+)
+
+server.registerTool(
+  'get_project_agents',
+  {
+    title: '读取项目 AGENTS.md',
+    description: '读取某个项目的 AGENTS.md；project 传项目 name 或标题，未填写时返回空内容。',
+    inputSchema: {
+      project: z.string().min(1).max(200).describe('项目 name 或标题')
+    },
+    annotations: { readOnlyHint: true }
+  },
+  async ({ project }) => {
+    const current = await resolveProject(project)
+    if (!current) throw new Error('请提供项目 name 或标题。')
+    return ok(await api.getProjectAgents(current.name))
   }
 )
 

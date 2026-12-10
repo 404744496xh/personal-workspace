@@ -1,6 +1,6 @@
 # personal-workspace MCP
 
-把个人工作台（待办 / 项目 / 笔记 / 快捷命令）暴露成本地 MCP 服务，供 Qoder、Claude Desktop、Cursor 等支持 stdio 的 AI 客户端调用。
+把个人工作台（待办 / 项目 / 文档 / 快捷命令）暴露成本地 MCP 服务，供 Qoder、Claude Desktop、Cursor 等支持 stdio 的 AI 客户端调用。
 
 - 传输：stdio（本机进程，不开放公网端口）
 - 认证：Halo 个人访问令牌（`pat_...`），通过 `Authorization: Bearer` 调 `https://<你的站点>/apis/api.workspace.halo.run/v1alpha1/*`
@@ -45,7 +45,7 @@ JSON 里的 Windows 反斜杠要写成 `\\`。
 
 ### Qoder Desktop
 
-在「设置 → MCP / 连接器」里新增一个自定义 **stdio** 服务器（名称 `personal-workspace`），填上面的命令、参数和环境变量。保存后在工具列表里应能看到 `list_todos` 等 14 个工具。
+在「设置 → MCP / 连接器」里新增一个自定义 **stdio** 服务器（名称 `personal-workspace`），填上面的命令、参数和环境变量。保存后在工具列表里应能看到 `list_todos` 等 18 个工具。
 
 ### Claude Desktop
 
@@ -116,11 +116,11 @@ ChatGPT 网页版、Claude 网页版、手机 AI 等不能启动你电脑上的�
 配置完成后直接用自然语言对话，AI 会自动选择工具，例如：
 
 - 「列出所有未完成的高优先级待办」
-- 「给个人工作台的‘前端’模块加一条待办：首页改版，截止 11 月 25 日」
+- 「给个人工作台的‘前端’标签加一条待办：首页改版，截止 11 月 25 日」
 - 「把‘首页改版’标记完成」「把它改成不用处理」「取消今日聚焦」
-- 「把这条待办移到 项目 A 的 模块 B」
-- 「搜索和‘培训’有关的笔记」「读一下笔记 xxx 的全文」
-- 「建一篇笔记，关联项目 A 的模块 B」
+- 「把这条待办移到 项目 A 的 标签 B」
+- 「搜索和‘培训’有关的文档」「读一下文档 xxx 的全文」
+- 「建一篇文档，关联项目 A 的标签 B」
 - 「把项目 A 的状态改成测试中」
 
 没有删除工具；删除仍需回工作台页面操作。
@@ -129,26 +129,30 @@ ChatGPT 网页版、Claude 网页版、手机 AI 等不能启动你电脑上的�
 
 | 工具 | 作用 |
 | --- | --- |
-| `list_todos` | 查询待办；`status` 默认 `OPEN`，可按关键词、优先级、项目、模块过滤 |
+| `list_todos` | 查询待办；`status` 默认 `OPEN`，可按关键词、优先级、项目、标签过滤 |
 | `get_todo` | 按 `name` 读取完整待办（含详情与项目状态快照） |
-| `create_todo` | 记录**已完成**待办；强制 `completed=true`，自动写 `source=AGENT`，同项目内按标题去重 |
-| `update_todo` | 更新待办；可完成、不用处理、置顶、移动项目/模块 |
-| `list_projects` | 列出项目、模块与项目状态 |
+| `create_todo` | 记录**已完成**待办；强制 `completed=true`，自动写 `source=AGENT`，同项目内查重（相同拒绝、相似提示确认） |
+| `update_todo` | 更新待办；可完成、不用处理、置顶、移动项目/标签 |
+| `list_projects` | 列出项目、标签与项目状态 |
 | `create_project` | 新建项目（状态默认 `NOT_STARTED`）；自动写 `source=AGENT`，按标题去重 |
-| `update_project` | 改标题、模块、状态、备注、链接、标签 |
-| `rename_project_module` | 重命名模块，并同步该项目待办的模块名 |
-| `list_notes` | 按关键词搜索笔记摘要 |
-| `get_note` | 读取笔记 Markdown 全文 |
-| `create_note` | 新建笔记，可关联项目、模块与待办 |
-| `update_note` | 更新笔记内容、摘要、标签与关联 |
+| `update_project` | 改标题、标签、状态、备注、链接、标签 |
+| `rename_project_module` | 重命名标签，并同步该项目待办的标签名 |
+| `list_notes` | 按关键词搜索文档摘要 |
+| `get_note` | 读取文档 Markdown 全文 |
+| `create_note` | 新建文档，可关联项目、标签与待办 |
+| `update_note` | 更新文档内容、摘要、标签与关联 |
 | `list_commands` | 列出快捷命令 |
-| `search` | 全局搜索项目、模块、待办、笔记、命令 |
+| `list_skills` | 列出技能包；可按关键词、项目过滤 |
+| `get_skill` | 按 name / slug / 标题读取 SKILL.md 与全部文件内容 |
+| `list_project_skills` | 列出某个项目关联的技能 |
+| `get_project_agents` | 读取某个项目的 AGENTS.md |
+| `search` | 全局搜索项目、标签、待办、文档、命令 |
 
 约定：
 
 - 项目参数可以传 `name`（UUID）或项目标题；标题重名会要求改用 `name`。
-- 待办/笔记写入时，若模块不存在会自动加入项目（最多 20 个模块）。
-- 未分类内容不能设置模块。
+- 待办/文档写入时，若标签不存在会自动加入项目（最多 20 个标签）。
+- 未分类内容不能设置标签。
 - 待办创建时记录项目当前状态快照（`projectStatus`）；项目状态后续推进不会回改旧待办。
 - 没有删除类工具；需要删除请回工作台页面操作。
 
@@ -157,9 +161,9 @@ ChatGPT 网页版、Claude 网页版、手机 AI 等不能启动你电脑上的�
 `create_todo` / `create_project` 是给 AI Agent 记录工作用的，写入的数据会带 `source=AGENT`，工作台里显示「Agent 记录 / Agent 创建」徽标。
 
 - **只记完成**：`create_todo` 的 `completed` 必须为 `true`，未完成的工作不要写入工作台。
-- **自动去重**：`create_todo` 会在同项目内按标题比对（忽略空格与标点），已有相同待办时拒绝创建；请改用 `update_todo` 补充详情或确认完成。`create_project` 同样按标题去重。
+- **自动去重**：`create_todo` 会在同项目内按标题比对（忽略空格与标点）。标题相同直接拒绝；标题相似（字符二元组 Dice ≥ 0.5）会列出最多 3 条疑似待办要求确认。两种情况都是先用 `update_todo` 补充已有待办；确认是不同工作再传 `allowDuplicate=true` 新建。`create_project` 仍按标题相同去重。
 - **项目对应**：通常把当前仓库根目录名作为项目标题；没有该项目时先 `create_project`。
-- **记录粒度**：一个交付批次记一条，标题写“业务上做成了什么”，`detail` 用两行短句写业务变化和验证结果；不写提交状态，技术细节放关联笔记。
+- **记录粒度**：一个交付批次记一条，标题写“业务上做成了什么”，`detail` 用两行短句写业务变化和验证结果；不写提交状态，技术细节放关联文档。
 
 ## 本地冒烟测试
 
@@ -172,7 +176,7 @@ set WORKSPACE_TOKEN_FILE=D:\qt\halo\plugins\personal-workspace\mcp\.token
 npm run smoke
 ```
 
-覆盖状态快照、自动加模块、笔记读写和搜索。测试脚本不会打印令牌。
+覆盖状态快照、自动加标签、文档读写和搜索。测试脚本不会打印令牌。
 
 ## 排错
 

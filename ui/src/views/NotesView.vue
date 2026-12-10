@@ -17,8 +17,9 @@ import {
 import { createPostDraft, openPostEditor, updatePostContent, updatePostTitle } from '../articles'
 import { markdownToHtml } from '../vditor'
 import type { Note, NotePayload, NoteSummary, NoteTemplate, Project, Todo } from '../types'
-import { PROJECT_STATUSES, projectStatusOf } from '../projectStatus'
+import { PROJECT_STATUSES, projectStatusMeta, projectStatusOf } from '../projectStatus'
 import { copyText, excerpt, formatDateTime, messageOf } from '../utils'
+import { isReportDocument } from '../reportDocs'
 import { takeNotesTarget, takeSearchTarget, setSearchTarget } from '../searchTarget'
 import type { TodosTarget } from '../searchTarget'
 import { useToast } from '../lib/toast'
@@ -52,10 +53,10 @@ const emit = defineEmits<{
 const target = takeNotesTarget()
 const targetProjectAccepted = Boolean(target?.project
   && (cachedProjects ?? []).some((project) =>
-    project.name === target.project && projectStatusOf(project) === 'ACCEPTED'))
+    project.name === target.project && projectStatusOf(project) === 'ARCHIVED'))
 const showFinished = ref(targetProjectAccepted)
 let targetVisibilityApplied = targetProjectAccepted || !target?.project
-const notes = ref<NoteSummary[]>(cachedNotes ?? [])
+const notes = ref<NoteSummary[]>((cachedNotes ?? []).filter((note) => !isReportDocument(note.title)))
 const projects = ref<Project[]>(cachedProjects ?? [])
 const todos = ref<Todo[]>(cachedTodos?.items ?? [])
 const keyword = ref(takeSearchTarget())
@@ -153,24 +154,16 @@ const projectStatusOptions = [
 ]
 
 const moduleSelectOptions = computed(() => [
-  { value: '', label: '全部模块' },
-  { value: '__none__', label: '未分模块' },
+  { value: '', label: '全部标签' },
+  { value: '__none__', label: '未分标签' },
   ...moduleOptions.value.map((item) => ({ value: item, label: item }))
-])
-
-const todoSelectOptions = computed(() => [
-  { value: '', label: '全部待办' },
-  ...todoOptions.value.map((todo) => ({
-    value: todo.name,
-    label: `${todo.title}${todo.dismissed ? '（不用处理）' : ''}`
-  }))
 ])
 
 const projectStatusMap = computed(() =>
   new Map(projects.value.map((project) => [project.name, projectStatusOf(project)])))
 const acceptedProjectNames = computed(() => new Set(
   projects.value
-    .filter((project) => projectStatusOf(project) === 'ACCEPTED')
+    .filter((project) => projectStatusOf(project) === 'ARCHIVED')
     .map((project) => project.name)))
 
 const hasFilters = computed(() => keyword.value.trim() !== ''
@@ -184,7 +177,7 @@ function matchesFilters(note: NoteSummary): boolean {
     if (projectFilter.value === '__none__') {
       if (note.project) return false
     } else if (note.project !== projectFilter.value) {
-      // 项目跳转时把关联到该项目下待办的笔记也算进来
+      // 项目跳转时把关联到该项目下待办的文档也算进来
       const sameProjectTodo = note.todos.some(
         (name) => todoProjectOf.value.get(name) === projectFilter.value)
       if (!includeProjectTodos.value || !sameProjectTodo) return false
@@ -220,6 +213,39 @@ const filteredNotes = computed(() =>
     return matchesFilters(note)
   }))
 
+interface DocumentGroup {
+  key: string
+  title: string
+  status: string | null
+  notes: NoteSummary[]
+}
+
+const documentGroups = computed<DocumentGroup[]>(() => {
+  const map = new Map<string, NoteSummary[]>()
+  for (const note of filteredNotes.value) {
+    const key = note.project ?? ''
+    const list = map.get(key) ?? []
+    list.push(note)
+    map.set(key, list)
+  }
+  const groups: DocumentGroup[] = [...map.entries()].map(([key, notes]) => {
+    const project = key ? projects.value.find((item) => item.name === key) : undefined
+    return {
+      key,
+      title: project?.title ?? (key ? '原项目已删除' : '未分类'),
+      status: project ? projectStatusOf(project) : null,
+      notes
+    }
+  })
+  groups.sort((left, right) => {
+    if (!left.key) return 1
+    if (!right.key) return -1
+    return right.notes.length - left.notes.length
+      || left.title.localeCompare(right.title)
+  })
+  return groups
+})
+
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 let searchSeq = 0
 
@@ -229,8 +255,8 @@ async function searchNotes(): Promise<void> {
   try {
     const noteList = await listNotes(term || undefined)
     if (seq !== searchSeq) return
-    notes.value = noteList
-    if (!term) writeCache('notes', noteList)
+    notes.value = noteList.filter((note) => !isReportDocument(note.title))
+    if (!term) writeCache('notes', notes.value)
   } catch (err) {
     if (seq !== searchSeq) return
     handleError(err)
@@ -292,18 +318,18 @@ async function load(options: { silent?: boolean } = {}): Promise<void> {
       listTodos({ size: 500 }),
       listNoteTemplates().catch(() => null)
     ])
-    notes.value = noteList
+    notes.value = noteList.filter((note) => !isReportDocument(note.title))
     projects.value = projectList
     if (!targetVisibilityApplied) {
       targetVisibilityApplied = true
       showFinished.value = projectList.some((project) =>
-        project.name === target?.project && projectStatusOf(project) === 'ACCEPTED')
+        project.name === target?.project && projectStatusOf(project) === 'ARCHIVED')
     }
     todos.value = todoList.items
     if (templateResponse?.templates) {
       noteTemplates.value = templateResponse.templates
     }
-    writeCache('notes', noteList)
+    writeCache('notes', notes.value)
     writeCache('projects', projectList)
     writeCache('todos', { items: todoList.items, total: todoList.total })
     if (pendingCreate.value) {
@@ -421,7 +447,7 @@ function onImported(note: Note, updated: boolean): void {
   createDefaults.value = {}
   editing.value = note
   editorOpen.value = true
-  show(updated ? '已更新笔记' : '已导入笔记')
+  show(updated ? '已更新文档' : '已导入文档')
 }
 
 function closeEditor(): void {
@@ -440,7 +466,7 @@ async function ensureProjectModule(projectName: string | null,
   const project = projects.value.find((item) => item.name === projectName)
   if (!project || project.modules.includes(moduleName)) return
   if (project.modules.length >= 20) {
-    throw new ApiError(400, 'MODULE_LIMIT', '每个项目最多 20 个模块')
+    throw new ApiError(400, 'MODULE_LIMIT', '每个项目最多 20 个标签')
   }
   const updated = await updateProject(project.name, {
     title: project.title,
@@ -486,7 +512,7 @@ async function removeConfirmed(): Promise<void> {
     await deleteNote(note.name)
     notes.value = notes.value.filter((item) => item.name !== note.name)
     writeCache('notes', notes.value)
-    show('已删除笔记')
+    show('已删除文档')
   } catch (err) {
     handleError(err)
   }
@@ -566,11 +592,11 @@ async function linkNoteWithRetry(note: Note, postName: string): Promise<Note> {
 async function exportNoteToPost(note: Note): Promise<void> {
   if (exporting.value) return
   if (!note.title.trim()) {
-    show('请先填写笔记标题')
+    show('请先填写文档标题')
     return
   }
   if (!note.content.trim()) {
-    show('笔记正文为空，无法导出')
+    show('文档正文为空，无法导出')
     return
   }
   exporting.value = true
@@ -702,7 +728,7 @@ async function generateSummaryFor(note: NoteSummary): Promise<void> {
 async function generateSummaryFromEditor(payload: { title: string; content: string }): Promise<void> {
   const note = editing.value
   if (!note?.name) {
-    show('请先保存笔记，再生成摘要')
+    show('请先保存文档，再生成摘要')
     return
   }
   if (summaryBusy.value) return
@@ -767,7 +793,7 @@ function openNoteMenu(event: MouseEvent, note: NoteSummary): void {
     items.push({ label: '打开项目', icon: 'folder', onSelect: () => jumpToProject(note) })
   }
   if (noteModuleOf(note)) {
-    items.push({ label: '查看模块待办', icon: 'filter', onSelect: () => jumpToModule(note) })
+    items.push({ label: '查看标签待办', icon: 'filter', onSelect: () => jumpToModule(note) })
   }
   for (const name of linkedTodos) {
     items.push({
@@ -792,8 +818,8 @@ function openNoteMenu(event: MouseEvent, note: NoteSummary): void {
 
 function openEmptyMenu(event: MouseEvent): void {
   openContextMenu(event, [
-    { label: '新建笔记', icon: 'plus', onSelect: openCreate },
-    { label: '管理笔记模板', icon: 'note', onSelect: () => { templatesOpen.value = true } }
+    { label: '新建文档', icon: 'plus', onSelect: openCreate },
+    { label: '管理文档模板', icon: 'note', onSelect: () => { templatesOpen.value = true } }
   ])
 }
 
@@ -866,8 +892,8 @@ onUnmounted(() => {
         v-if="toolsCollapsed"
         v-model="keyword"
         :active="hasHiddenFilters"
-        placeholder="搜索笔记标题或正文"
-        search-label="搜索笔记"
+        placeholder="搜索文档标题或正文"
+        search-label="搜索文档"
         @expand="toolsCollapsed = false"
       />
       <template v-if="!toolsCollapsed">
@@ -882,7 +908,7 @@ onUnmounted(() => {
           <circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.5" />
           <path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
         </svg>
-        <Input v-model="keyword" class="ws-search pl-10" placeholder="搜索笔记标题或正文" />
+        <Input v-model="keyword" class="ws-search pl-10" placeholder="搜索文档标题或正文" />
       </div>
       <template v-if="notes.length">
         <SearchSelect
@@ -894,8 +920,21 @@ onUnmounted(() => {
         <span
           v-if="includeProjectTodos && projectFilter && projectFilter !== '__none__'"
           class="inline-flex min-h-8 items-center rounded-full bg-[#007AFF]/[0.10] px-2.5 text-[11px] font-medium text-[#007AFF] dark:bg-[#0A84FF]/[0.16] dark:text-[#64B5FF]"
-          title="包含该项目下模块与待办关联的笔记"
-        >含待办笔记</span>
+          title="包含该项目下标签与待办关联的文档"
+        >含待办文档</span>
+        <span
+          v-if="todoFilter"
+          class="inline-flex min-h-8 items-center gap-1 rounded-full bg-black/[0.05] px-2.5 text-[11px] text-[#1d1d1f]/70 dark:bg-white/[0.08] dark:text-[#f5f5f7]/70"
+          :title="`仅显示关联待办：${todoTitleOf(todoFilter)}`"
+        >
+          关联待办：{{ todoTitleOf(todoFilter) || '已删除' }}
+          <button
+            type="button"
+            class="rounded-full px-1 text-[#007AFF] transition-colors hover:bg-[#007AFF]/[0.10] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/25 dark:text-[#64B5FF] dark:hover:bg-[#0A84FF]/[0.14]"
+            aria-label="清除关联待办筛选"
+            @click="todoFilter = ''"
+          >×</button>
+        </span>
         <SearchSelect
           v-model="projectStatus"
           :options="projectStatusOptions"
@@ -906,15 +945,8 @@ onUnmounted(() => {
           v-model="moduleFilter"
           :options="moduleSelectOptions"
           :disabled="!moduleOptions.length"
-          aria-label="按模块筛选"
+          aria-label="按标签筛选"
           class="w-[120px]"
-        />
-        <SearchSelect
-          v-model="todoFilter"
-          :options="todoSelectOptions"
-          :disabled="!todoOptions.length"
-          aria-label="按待办筛选"
-          class="w-[150px]"
         />
         <Button
           v-if="hasFilters"
@@ -938,8 +970,8 @@ onUnmounted(() => {
           size="icon"
           class="rounded-full"
           :class="showFinished ? 'bg-[#007AFF]/[0.12] text-[#007AFF] dark:bg-[#0A84FF]/[0.20] dark:text-[#64B5FF]' : ''"
-          :aria-label="showFinished ? '隐藏已验收项目的笔记' : '显示已验收项目的笔记'"
-          :title="showFinished ? '隐藏已验收项目的笔记' : '显示已验收项目的笔记'"
+          :aria-label="showFinished ? '隐藏已归档项目的文档' : '显示已归档项目的文档'"
+          :title="showFinished ? '隐藏已归档项目的文档' : '显示已归档项目的文档'"
           :aria-pressed="showFinished"
           @click="showFinished = !showFinished"
         >
@@ -1007,7 +1039,7 @@ onUnmounted(() => {
             type="button"
             role="menuitem"
             class="ws-manage-templates flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-[13px] text-[#1d1d1f] transition-colors duration-150 hover:bg-black/[0.04] dark:text-[#f5f5f7] dark:hover:bg-white/[0.06]"
-            title="管理笔记模板"
+            title="管理文档模板"
             @click="moreOpen = false; templatesOpen = true"
           >
             <svg class="h-4 w-4 shrink-0 text-[#6e6e73] dark:text-[#98989d]" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -1022,7 +1054,7 @@ onUnmounted(() => {
         <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
         </svg>
-        新建笔记
+        新建文档
       </Button>
     </div>
       </template>
@@ -1045,31 +1077,56 @@ onUnmounted(() => {
     </div>
 
     <section
-      v-else-if="!filteredNotes.length"
+      v-else-if="!documentGroups.length"
       class="ws-state ws-empty flex flex-col items-center gap-2 rounded-[18px] border border-white/20 bg-white/[0.6] px-6 py-12 text-center backdrop-blur-xl dark:border-white/[0.08] dark:bg-[#1c1c1e]/50"
       @contextmenu.prevent.stop="openEmptyMenu($event)"
     >
       <p class="ws-state-title text-[15px] font-semibold">
-        {{ notes.length ? (hiddenNoteCount ? '已验收项目的笔记已隐藏' : '没有匹配的笔记') : '还没有笔记' }}
+        {{ notes.length
+          ? (hiddenNoteCount ? '已归档项目的文档已隐藏' : '没有匹配的文档')
+          : '还没有文档' }}
       </p>
       <p class="ws-muted text-[13px] text-[#6e6e73] dark:text-[#98989d]">
         {{ notes.length
-          ? (hiddenNoteCount ? `已验收项目下有 ${hiddenNoteCount} 篇笔记` : '调整筛选条件试试')
+          ? (hiddenNoteCount ? `已归档项目下有 ${hiddenNoteCount} 篇文档` : '调整筛选条件试试')
           : '用 Markdown 记录排查过程、方案和零散想法' }}
       </p>
       <Button v-if="hiddenNoteCount" class="mt-2" @click="showFinished = true">
-        显示已验收项目笔记
+        显示已归档项目文档
       </Button>
       <Button v-else-if="hasFilters" class="mt-2" @click="clearFilters">清除筛选</Button>
       <Button v-else-if="!notes.length" class="mt-2" variant="primary" @click="openCreate">
-        新建笔记
+        新建文档
       </Button>
     </section>
 
-    <div v-else class="grid grid-cols-1 gap-4 md:grid-cols-2">
-      <article
-        v-for="note in filteredNotes"
-        :key="note.name"
+    <div v-else class="flex flex-col gap-6">
+      <section
+        v-for="group in documentGroups"
+        :key="group.key || '__none__'"
+        class="ws-doc-group"
+      >
+        <header class="mb-2 flex flex-wrap items-center gap-2">
+          <i
+            class="h-1.5 w-1.5 rounded-full"
+            :class="group.status ? projectStatusMeta(group.status).dot : 'bg-[#8e8e93] dark:bg-[#98989d]'"
+            aria-hidden="true"
+          ></i>
+          <h3 class="text-[13px] font-semibold">{{ group.title }}</h3>
+          <span class="rounded-full bg-black/[0.05] px-2 py-0.5 text-[10px] font-medium tabular-nums text-[#6e6e73] dark:bg-white/[0.08] dark:text-[#98989d]">{{ group.notes.length }}</span>
+          <span
+            v-if="group.status"
+            class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium"
+            :class="projectStatusMeta(group.status).badge"
+          >
+            <i class="h-1.5 w-1.5 rounded-full" :class="projectStatusMeta(group.status).dot" aria-hidden="true"></i>
+            {{ projectStatusMeta(group.status).label }}
+          </span>
+        </header>
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <article
+            v-for="note in group.notes"
+            :key="note.name"
         class="ws-note-card group cursor-pointer rounded-[18px] border border-white/20 bg-white/[0.72] p-5 shadow-[0_4px_24px_rgba(0,0,0,0.08)] backdrop-blur-xl saturate-[180%] transition-colors duration-200 ease-[var(--ws-ease)] hover:bg-white/[0.82] dark:border-white/[0.08] dark:bg-[#1c1c1e]/70 dark:hover:bg-[#1c1c1e]/85"
         :class="{ 'relative z-30': todoMenuNote === note.name }"
         @click="openEdit(note)"
@@ -1111,7 +1168,7 @@ onUnmounted(() => {
               class="ws-ai-summary-tag mr-1.5 inline-flex items-center rounded-full bg-[#007AFF]/[0.10] px-1.5 py-0.5 align-[1px] text-[10px] font-medium text-[#007AFF] dark:bg-[#0A84FF]/[0.16] dark:text-[#64B5FF]"
             >AI 摘要</span>{{ note.summary }}
           </template>
-          <template v-else>{{ note.excerpt || '空白笔记' }}</template>
+          <template v-else>{{ note.excerpt || '空白文档' }}</template>
         </p>
 
         <div
@@ -1142,9 +1199,9 @@ onUnmounted(() => {
             v-if="noteModuleOf(note)"
             type="button"
             class="rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] text-[#1d1d1f]/60 transition-colors duration-150 hover:bg-black/[0.1] dark:bg-white/[0.08] dark:text-[#f5f5f7]/60 dark:hover:bg-white/[0.14]"
-            title="查看该模块的待办"
+            title="查看该标签的待办"
             @click.stop="jumpToModule(note)"
-          >模块 · {{ noteModuleOf(note) }}</button>
+          >标签 · {{ noteModuleOf(note) }}</button>
           <div v-if="linkedTodoNames(note).length" class="ws-note-todo-wrap relative">
             <button
               type="button"
@@ -1171,7 +1228,8 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <div v-if="note.tags.length" class="mt-3 flex flex-wrap gap-1.5">
+        <div v-if="note.tags.length" class="mt-3 flex flex-wrap items-center gap-1.5">
+          <span class="text-[10px] text-[#6e6e73] dark:text-[#98989d]">标记</span>
           <span
             v-for="item in note.tags"
             :key="item"
@@ -1179,13 +1237,15 @@ onUnmounted(() => {
           >{{ item }}</span>
         </div>
       </article>
+        </div>
+      </section>
     </div>
 
     </template>
 
     <ConfirmDialog
       v-if="pendingDelete"
-      title="删除笔记"
+      title="删除文档"
       :message="`确定删除「${pendingDelete.title}」？删除后不可恢复。`"
       confirm-text="删除"
       @confirm="removeConfirmed"

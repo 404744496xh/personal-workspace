@@ -1,6 +1,7 @@
 package asia.xiahan.workspace;
 
 import asia.xiahan.workspace.dto.AiImportRow;
+import asia.xiahan.workspace.dto.AiTestResult;
 import java.text.Normalizer;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -33,8 +34,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
-import run.halo.app.extension.ConfigMap;
-import run.halo.app.extension.ReactiveExtensionClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -42,7 +41,6 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class AiImportService {
 
-    private static final String SETTINGS_CONFIG_MAP = "personal-workspace-config";
     // 站点经过 Cloudflare（100 秒上限），插件必须更早返回 JSON 错误，否则前端只能看到网关错误页
     private static final Duration TIMEOUT = Duration.ofSeconds(90);
     private static final int MAX_ROWS = 200;
@@ -53,18 +51,18 @@ public class AiImportService {
         .connectTimeout(Duration.ofSeconds(10))
         .build();
 
-    private final ReactiveExtensionClient client;
     private final WorkspaceDataAccess dataAccess;
+    private final SettingsService settingsService;
 
-    public AiImportService(ReactiveExtensionClient client, WorkspaceDataAccess dataAccess) {
-        this.client = client;
+    public AiImportService(WorkspaceDataAccess dataAccess, SettingsService settingsService) {
         this.dataAccess = dataAccess;
+        this.settingsService = settingsService;
     }
 
     public Mono<List<AiImportRow>> analyze(String owner, String text, String targetProject) {
         var started = System.nanoTime();
         log.info("AI import start: chars={}", text.length());
-        return settings()
+        return settings(owner)
             .flatMap(ai -> dataAccess.listProjects(owner)
                 .take(MAX_PROJECTS_IN_PROMPT)
                 .collectList()
@@ -91,10 +89,10 @@ public class AiImportService {
     }
 
     // 供周期报告等场景复用同一套模型配置与超时控制
-    public Mono<String> chat(String systemPrompt, String userText) {
+    public Mono<String> chat(String owner, String systemPrompt, String userText) {
         var started = System.nanoTime();
         log.info("AI chat start: chars={}", userText.length());
-        return settings()
+        return settings(owner)
             .flatMap(ai -> callModel(ai, systemPrompt, userText))
             .timeout(TIMEOUT)
             .doOnNext(output -> log.info("AI chat done: chars={}, elapsedMs={}",
@@ -104,6 +102,55 @@ public class AiImportService {
             .onErrorMap(TimeoutException.class,
                 error -> new ApiException(HttpStatus.GATEWAY_TIMEOUT, "AI_TIMEOUT",
                     "AI 生成超时（90 秒），请稍后重试"));
+    }
+
+    // 设置页连通性测试：用表单里的地址/模型/Key 直接发一次最小请求
+    public Mono<AiTestResult> testConnection(String baseUrl, String model, String apiKey) {
+        var ai = new AiSettings(baseUrl == null ? "" : baseUrl.trim(),
+            model == null ? "" : model.trim(), apiKey == null ? "" : apiKey.trim());
+        if (!ai.valid()) {
+            return Mono.error(ApiException.badRequest("请先填写接口地址、模型名和 API Key"));
+        }
+        var started = System.nanoTime();
+        return callModel(ai, "你是连通性测试助手。只回复 OK，不要解释。", "ping")
+            .timeout(Duration.ofSeconds(25))
+            .map(reply -> new AiTestResult(true, ai.model(), elapsedMs(started),
+                truncate(reply)))
+            .onErrorMap(TimeoutException.class, error -> new ApiException(
+                HttpStatus.GATEWAY_TIMEOUT, "AI_TIMEOUT", "连接超时（25 秒），请检查接口地址"));
+    }
+
+    // 按用户意见改写文档，返回完整 Markdown 正文
+    public Mono<String> editDocument(String owner, String title, String content,
+        String instruction) {
+        var system = """
+            你是 Markdown 文档编辑助手。根据用户的修改意见改写文档，保留原有 Markdown 结构、代码块、表格、链接和图片。
+            只输出修改后的完整 Markdown 正文，不要输出解释、前言、后缀或代码围栏，也不要把文档标题写进正文。
+            不要虚构用户没有提供的事实；用户没有要求修改的内容尽量保持原样。
+            """;
+        var prompt = new StringBuilder();
+        if (title != null && !title.isBlank()) {
+            prompt.append("文档标题：").append(title.trim()).append('\n');
+        }
+        prompt.append("修改意见：").append(instruction.trim())
+            .append("\n\n文档正文：\n").append(content);
+        return chat(owner, system, prompt.toString()).map(AiImportService::cleanDocumentOutput);
+    }
+
+    private static String cleanDocumentOutput(String raw) {
+        var body = raw == null ? "" : raw.trim();
+        if (body.startsWith("```")) {
+            var newline = body.indexOf('\n');
+            if (newline >= 0) body = body.substring(newline + 1).trim();
+            if (body.endsWith("```")) {
+                body = body.substring(0, body.length() - 3).trim();
+            }
+        }
+        if (body.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_BAD_OUTPUT",
+                "AI 返回内容为空，请重试");
+        }
+        return body + "\n";
     }
 
     // 项目列表在提示词里只取前 100 个；导入目标可能更晚创建，需要单独取出来
@@ -119,33 +166,16 @@ public class AiImportService {
             .onErrorResume(ApiException.class, error -> Mono.empty());
     }
 
-    private Mono<AiSettings> settings() {
-        return client.fetch(ConfigMap.class, SETTINGS_CONFIG_MAP)
-            .mapNotNull(configMap -> configMap.getData() == null ? null : configMap.getData().get("ai"))
-            .map(this::readSettings)
-            .defaultIfEmpty(AiSettings.empty())
+    private Mono<AiSettings> settings(String owner) {
+        return settingsService.get(owner)
+            .map(view -> new AiSettings(
+                view.aiBaseUrl() == null ? "" : view.aiBaseUrl().trim(),
+                view.aiModel() == null ? "" : view.aiModel().trim(),
+                view.aiApiKey() == null ? "" : view.aiApiKey().trim()))
             .flatMap(ai -> ai.valid()
                 ? Mono.just(ai)
                 : Mono.error(new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_UNAVAILABLE",
-                    "请先在插件设置里配置 AI 接口（Base URL、模型、API Key）")));
-    }
-
-    private AiSettings readSettings(String json) {
-        try {
-            var node = JSON_MAPPER.readTree(json);
-            if (node == null) return AiSettings.empty();
-            return new AiSettings(
-                textOf(node, "aiBaseUrl"),
-                textOf(node, "aiModel"),
-                textOf(node, "aiApiKey"));
-        } catch (Exception error) {
-            return AiSettings.empty();
-        }
-    }
-
-    private static String textOf(JsonNode node, String key) {
-        var value = node.get(key);
-        return value == null || value.isNull() ? "" : value.asText().trim();
+                    "请先在设置里配置 AI 接口（Base URL、模型、API Key）")));
     }
 
     private Mono<String> callModel(AiSettings ai, String systemPrompt, String userText) {
@@ -171,6 +201,8 @@ public class AiImportService {
                 .header("Authorization", "Bearer " + ai.apiKey())
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
+                .header("x-opencode-session", "personal-workspace")
+                .header("User-Agent", "personal-workspace/0.6")
                 .POST(HttpRequest.BodyPublishers.ofString(
                     JSON_MAPPER.writeValueAsString(body), StandardCharsets.UTF_8))
                 .build();

@@ -100,6 +100,7 @@ const items = ref<Todo[]>(cachedTodos?.items ?? [])
 const projects = ref<Project[]>(cachedProjects ?? [])
 const total = ref(cachedTodos?.total ?? 0)
 const loading = ref(!cachedTodos)
+const refreshing = ref(false)
 const error = ref('')
 
 const keyword = ref(takeSearchTarget())
@@ -208,12 +209,16 @@ const SORT_OPTIONS: { value: SortField; label: string }[] = [
   { value: 'due', label: '截止时间' },
   { value: 'priority', label: '优先级' }
 ]
-const createdFrom = ref(todosTarget?.createdOn ?? '')
-const createdTo = ref(todosTarget?.createdOn ?? '')
-const completedFrom = ref(todosTarget?.completedOn ?? '')
-const completedTo = ref(todosTarget?.completedOn ?? '')
-const dismissedFrom = ref(todosTarget?.dismissedOn ?? '')
-const dismissedTo = ref(todosTarget?.dismissedOn ?? '')
+const initialFinishedFrom = todosTarget?.completedOn ?? todosTarget?.completedFrom
+  ?? todosTarget?.dismissedOn ?? todosTarget?.dismissedFrom ?? ''
+const initialFinishedTo = todosTarget?.completedOn ?? todosTarget?.completedTo
+  ?? todosTarget?.dismissedOn ?? todosTarget?.dismissedTo ?? ''
+const createdFrom = ref(todosTarget?.createdOn ?? todosTarget?.createdFrom ?? '')
+const createdTo = ref(todosTarget?.createdOn ?? todosTarget?.createdTo ?? '')
+const completedFrom = ref(initialFinishedFrom)
+const completedTo = ref(initialFinishedTo)
+const dismissedFrom = ref(initialFinishedFrom)
+const dismissedTo = ref(initialFinishedTo)
 const selecting = ref(false)
 const selected = ref<Set<string>>(new Set())
 const importOpen = ref(false)
@@ -240,13 +245,14 @@ watch(moveProject, () => {
 const showFinished = ref(
   todosTarget?.showFinished ?? (todosTarget?.project
     ? (cachedProjects ?? []).some((project) =>
-      project.name === todosTarget.project && projectStatusOf(project) === 'ACCEPTED')
+      project.name === todosTarget.project && projectStatusOf(project) === 'ARCHIVED')
     : false))
 let jumpApplied = showFinished.value || !todosTarget?.project
 let todoJumpApplied = false
 let createApplied = false
-const timeOpen = ref(Boolean(todosTarget?.due || todosTarget?.createdOn
-  || todosTarget?.completedOn || todosTarget?.dismissedOn))
+const timeOpen = ref(Boolean(todosTarget?.due || todosTarget?.createdOn || todosTarget?.createdFrom
+  || todosTarget?.completedOn || todosTarget?.completedFrom
+  || todosTarget?.dismissedOn || todosTarget?.dismissedFrom))
 const timeMenuRef = ref<HTMLElement | null>(null)
 const timePanelRef = ref<HTMLElement | null>(null)
 const renaming = ref<{ project: string; from: string; text: string } | null>(null)
@@ -266,10 +272,31 @@ const hasFilters = computed(() =>
 const hasCreatedFilter = computed(() => createdFrom.value !== '' || createdTo.value !== '')
 const hasCompletedFilter = computed(() => completedFrom.value !== '' || completedTo.value !== '')
 const hasDismissedFilter = computed(() => dismissedFrom.value !== '' || dismissedTo.value !== '')
+const hasFinishedFilter = computed(() =>
+  hasCompletedFilter.value || hasDismissedFilter.value)
+const finishedFromModel = computed({
+  get: () => completedFrom.value || dismissedFrom.value,
+  set: (value: string) => {
+    completedFrom.value = value
+    dismissedFrom.value = value
+  }
+})
+const finishedToModel = computed({
+  get: () => completedTo.value || dismissedTo.value,
+  set: (value: string) => {
+    completedTo.value = value
+    dismissedTo.value = value
+  }
+})
+function clearFinishedFilter(): void {
+  completedFrom.value = ''
+  completedTo.value = ''
+  dismissedFrom.value = ''
+  dismissedTo.value = ''
+}
 const hasDueFilter = computed(() => dueFrom.value !== '' || dueTo.value !== '')
 const hasTimeFilters = computed(() =>
-  hasCreatedFilter.value || hasCompletedFilter.value || hasDismissedFilter.value
-  || hasDueFilter.value)
+  hasCreatedFilter.value || hasFinishedFilter.value || hasDueFilter.value)
 const showEmptyGroups = computed(() =>
   status.value === 'OPEN' && activeProject.value === null && projectStatus.value === ''
   && keyword.value.trim() === '' && priority.value === '' && source.value === 'ALL'
@@ -301,8 +328,7 @@ const hasNonKeywordFilters = computed(() =>
 const timeFilterTitle = computed(() => {
   const parts = [
     hasCreatedFilter.value ? '创建时间' : '',
-    hasCompletedFilter.value ? '完成时间' : '',
-    hasDismissedFilter.value ? '不用处理时间' : '',
+    hasFinishedFilter.value ? '完成 / 不用处理时间' : '',
     hasDueFilter.value ? '截止时间' : ''
   ].filter(Boolean)
   return parts.length ? `时间筛选：已设置${parts.join('、')}` : '时间筛选'
@@ -343,7 +369,7 @@ const sortDirectionLabel = computed(() => {
   return desc ? '新→旧' : '旧→新'
 })
 const hiddenProjectNames = computed(() => new Set(
-  projects.value.filter((project) => projectStatusOf(project) === 'ACCEPTED')
+  projects.value.filter((project) => projectStatusOf(project) === 'ARCHIVED')
     .map((project) => project.name)))
 const projectStatusOptions = [
   { value: '', label: '全部' },
@@ -391,8 +417,7 @@ const visibleItems = computed(() => {
     if (activeProject.value !== null && projectKeyOf(todo) !== activeProject.value) return false
     if (activeModule.value !== null && (todo.module ?? '') !== activeModule.value) return false
     if (!matchesCreatedRange(todo)) return false
-    if (!matchesCompletedRange(todo)) return false
-    if (!matchesDismissedRange(todo)) return false
+    if (!matchesFinishedRange(todo)) return false
     return true
   })
   return sortTodos(filtered)
@@ -574,6 +599,13 @@ function loadSavedViews(): SavedView[] {
       const view = value as Partial<SavedView>
       if (typeof view.id !== 'string' || typeof view.name !== 'string' || !view.filters) return []
       const filters = view.filters as Partial<FilterState>
+      const completedFrom = typeof filters.completedFrom === 'string' ? filters.completedFrom : ''
+      const completedTo = typeof filters.completedTo === 'string' ? filters.completedTo : ''
+      const dismissedFrom = typeof filters.dismissedFrom === 'string' ? filters.dismissedFrom : ''
+      const dismissedTo = typeof filters.dismissedTo === 'string' ? filters.dismissedTo : ''
+      // 旧视图把完成、不用处理时间存成两组，界面上合并为一组后统一成同一区间
+      const finishedFrom = completedFrom || dismissedFrom
+      const finishedTo = completedTo || dismissedTo
       return [{
         id: view.id,
         name: view.name.slice(0, 20),
@@ -592,10 +624,10 @@ function loadSavedViews(): SavedView[] {
             ? filters.projectStatus as string : '',
           createdFrom: typeof filters.createdFrom === 'string' ? filters.createdFrom : '',
           createdTo: typeof filters.createdTo === 'string' ? filters.createdTo : '',
-          completedFrom: typeof filters.completedFrom === 'string' ? filters.completedFrom : '',
-          completedTo: typeof filters.completedTo === 'string' ? filters.completedTo : '',
-          dismissedFrom: typeof filters.dismissedFrom === 'string' ? filters.dismissedFrom : '',
-          dismissedTo: typeof filters.dismissedTo === 'string' ? filters.dismissedTo : '',
+          completedFrom: finishedFrom,
+          completedTo: finishedTo,
+          dismissedFrom: finishedFrom,
+          dismissedTo: finishedTo,
           dueFrom: typeof filters.dueFrom === 'string' ? filters.dueFrom : '',
           dueTo: typeof filters.dueTo === 'string' ? filters.dueTo : ''
         }
@@ -752,6 +784,16 @@ function matchesDismissedRange(todo: Todo): boolean {
   return true
 }
 
+// 完成和不用处理互斥，时间筛选合成一组：命中任一状态的时间区间即可
+function matchesFinishedRange(todo: Todo): boolean {
+  const hasCompleted = Boolean(completedFrom.value || completedTo.value)
+  const hasDismissed = Boolean(dismissedFrom.value || dismissedTo.value)
+  if (!hasCompleted && !hasDismissed) return true
+  if (hasCompleted && matchesCompletedRange(todo)) return true
+  if (hasDismissed && matchesDismissedRange(todo)) return true
+  return false
+}
+
 const PRIORITY_RANK: Record<Priority, number> = { HIGH: 3, MEDIUM: 2, LOW: 1 }
 
 function sortTodos(list: Todo[]): Todo[] {
@@ -815,7 +857,7 @@ function buildGroups(todos: Todo[], projectList: Project[],
   for (const todo of todos) {
     const projectName = todo.project && projectMap.has(todo.project) ? todo.project : ''
     const project = projectName ? projectMap.get(projectName) : undefined
-    // 项目里已删除的模块不再单独成组，待办回落到「未分模块」
+    // 项目里已删除的标签不再单独成组，待办回落到「未分标签」
     const moduleName = todo.module && project?.modules.includes(todo.module) ? todo.module : ''
     const modules = buckets.get(projectName) ?? new Map<string, Todo[]>()
     const list = modules.get(moduleName) ?? []
@@ -878,7 +920,7 @@ function buildModuleGroups(bucket: Map<string, Todo[]>, preferred: string[],
   includeEmpty: boolean): ModuleGroup[] {
   const result: ModuleGroup[] = []
   const used = new Set<string>()
-  // 当前筛选下有待办的模块（含未分模块）按待办排序顺序靠前
+  // 当前筛选下有待办的标签（含未分标签）按待办排序顺序靠前
   for (const [name, todos] of bucket) {
     result.push({ key: name, label: name, todos })
     used.add(name)
@@ -962,7 +1004,7 @@ async function load(options: { silent?: boolean } = {}): Promise<void> {
     total.value = todoList.total
     if (!jumpApplied && todosTarget?.project
       && projectList.some((project) =>
-        project.name === todosTarget.project && projectStatusOf(project) === 'ACCEPTED')) {
+        project.name === todosTarget.project && projectStatusOf(project) === 'ARCHIVED')) {
       showFinished.value = true
     }
     jumpApplied = true
@@ -994,6 +1036,16 @@ async function load(options: { silent?: boolean } = {}): Promise<void> {
     error.value = messageOf(err)
   } finally {
     if (seq === requestSeq && !options.silent) loading.value = false
+  }
+}
+
+async function refreshTodos(): Promise<void> {
+  if (refreshing.value) return
+  refreshing.value = true
+  try {
+    await load({ silent: true })
+  } finally {
+    refreshing.value = false
   }
 }
 
@@ -1070,7 +1122,7 @@ function matchesSelection(todo: Todo): boolean {
 
 function matchesClientFilters(todo: Todo): boolean {
   return matchesSelection(todo) && matchesCreatedRange(todo)
-    && matchesCompletedRange(todo) && matchesDismissedRange(todo)
+    && matchesFinishedRange(todo)
     && matchesDueRange(todo) && (!urgentOnly.value || isUrgent(todo))
 }
 
@@ -1114,7 +1166,7 @@ async function ensureProjectModule(projectName: string | null,
   const project = projects.value.find((item) => item.name === projectName)
   if (!project || project.modules.includes(moduleName)) return
   if (project.modules.length >= 20) {
-    throw new ApiError(400, 'MODULE_LIMIT', '每个项目最多 20 个模块')
+    throw new ApiError(400, 'MODULE_LIMIT', '每个项目最多 20 个标签')
   }
   const updated = await updateProject(project.name, {
     title: project.title,
@@ -1187,11 +1239,11 @@ function cancelAddModule(): void {
 async function saveModule(projectKey: string): Promise<void> {
   const name = newModuleName.value.trim()
   if (!name) {
-    moduleError.value = '请输入模块名称'
+    moduleError.value = '请输入标签名称'
     return
   }
   if (name.length > 32) {
-    moduleError.value = '模块不能超过 32 个字符'
+    moduleError.value = '标签不能超过 32 个字符'
     return
   }
   const project = projects.value.find((item) => item.name === projectKey)
@@ -1203,7 +1255,7 @@ async function saveModule(projectKey: string): Promise<void> {
     return
   }
   if (project.modules.length >= 20) {
-    moduleError.value = '模块最多 20 个'
+    moduleError.value = '标签最多 20 个'
     return
   }
   savingModule.value = true
@@ -1220,7 +1272,7 @@ async function saveModule(projectKey: string): Promise<void> {
     activeProject.value = updated.name
     activeModule.value = null
     persistCache()
-    showToast('已添加模块')
+    showToast('已添加标签')
   } catch (err) {
     moduleError.value = inlineError(err)
   } finally {
@@ -1530,13 +1582,13 @@ function openTodoMenu(event: MouseEvent, todo: Todo): void {
       : []),
     { divider: true, label: '' },
     {
-      label: '新建关联笔记',
+      label: '新建关联文档',
       icon: 'plus',
       disabled: noteBusy.value !== null,
       onSelect: () => createNoteHere({ todo: todo.name })
     },
     {
-      label: '查看关联笔记',
+      label: '查看关联文档',
       icon: 'note',
       disabled: noteBusy.value !== null,
       onSelect: () => void openRelatedNotes(`t:${todo.name}`, { todo: todo.name })
@@ -1545,7 +1597,7 @@ function openTodoMenu(event: MouseEvent, todo: Todo): void {
     { label: '仅复制标题', icon: 'title', onSelect: () => copyTodo(todo, true) },
     { label: '复制完整信息', icon: 'copy', onSelect: () => copyTodo(todo, false) },
     { divider: true, label: '' },
-    { label: '移动到项目/模块…', icon: 'move', disabled, onSelect: () => startMoveTodo(todo) },
+    { label: '移动到项目/标签…', icon: 'move', disabled, onSelect: () => startMoveTodo(todo) },
     { label: '删除', icon: 'trash', danger: true, disabled, onSelect: () => askDelete(todo) }
   )
   openContextMenu(event, items)
@@ -1561,7 +1613,7 @@ function openSelectedTodoMenu(event: MouseEvent): void {
     { label: '设为中优先级', disabled, onSelect: () => bulkSetPriority('MEDIUM') },
     { label: '设为低优先级', disabled, onSelect: () => bulkSetPriority('LOW') },
     { divider: true, label: '' },
-    { label: '移动到项目/模块…', icon: 'move', disabled, onSelect: () => { moveSingle.value = false; moveOpen.value = true } },
+    { label: '移动到项目/标签…', icon: 'move', disabled, onSelect: () => { moveSingle.value = false; moveOpen.value = true } },
     {
       label: '删除所选',
       icon: 'trash',
@@ -1593,13 +1645,13 @@ function openProjectGroupMenu(event: MouseEvent, group: ProjectGroup): void {
       onSelect: () => completeGroup(group)
     },
     {
-      label: '查看关联笔记',
+      label: '查看关联文档',
       icon: 'note',
       disabled: noteBusy.value !== null,
       onSelect: () => void openRelatedNotes(`p:${group.key}`, { project: group.key })
     },
     {
-      label: '新建笔记',
+      label: '新建文档',
       icon: 'plus',
       onSelect: () => createNoteHere({ project: group.key })
     },
@@ -1611,7 +1663,7 @@ function openProjectGroupMenu(event: MouseEvent, group: ProjectGroup): void {
   ]
   if (group.key) {
     items.push({
-      label: '添加模块',
+      label: '添加标签',
       icon: 'plus',
       onSelect: () => startAddModule(group.key)
     })
@@ -1650,7 +1702,7 @@ function openModuleMenu(event: MouseEvent, group: ProjectGroup, moduleGroup: Mod
       onSelect: () => completeGroup(moduleGroup)
     },
     {
-      label: '查看关联笔记',
+      label: '查看关联文档',
       icon: 'note',
       disabled: noteBusy.value !== null,
       onSelect: () => void openRelatedNotes(
@@ -1658,7 +1710,7 @@ function openModuleMenu(event: MouseEvent, group: ProjectGroup, moduleGroup: Mod
         { project: group.key, module: moduleGroup.key })
     },
     {
-      label: '新建笔记',
+      label: '新建文档',
       icon: 'plus',
       onSelect: () => createNoteHere({
         project: group.key,
@@ -1666,14 +1718,14 @@ function openModuleMenu(event: MouseEvent, group: ProjectGroup, moduleGroup: Mod
       })
     },
     {
-      label: isModuleCollapsed(group.key, moduleGroup.key) ? '展开模块' : '收起模块',
+      label: isModuleCollapsed(group.key, moduleGroup.key) ? '展开标签' : '收起标签',
       icon: isModuleCollapsed(group.key, moduleGroup.key) ? 'expand' : 'collapse',
       onSelect: () => toggleCollapseModule(group.key, moduleGroup.key)
     }
   ]
   if (group.key && moduleGroup.key) {
     items.push({
-      label: '重命名模块',
+      label: '重命名标签',
       icon: 'rename',
       onSelect: () => startRenameModule(group.key, moduleGroup.key)
     })
@@ -1682,17 +1734,17 @@ function openModuleMenu(event: MouseEvent, group: ProjectGroup, moduleGroup: Mod
     { divider: true, label: '' },
     {
       label: activeProject.value === group.key && activeModule.value === moduleGroup.key
-        ? '清除模块筛选'
-        : '按此模块筛选',
+        ? '清除标签筛选'
+        : '按此标签筛选',
       icon: 'filter',
       onSelect: () => toggleModule(group.key, moduleGroup.key)
     },
     {
-      label: '复制模块名',
+      label: '复制标签名',
       icon: 'copy',
       onSelect: () => {
         void copyText(moduleGroup.label).then((ok) => {
-          showToast(ok ? '已复制模块名' : '复制失败')
+          showToast(ok ? '已复制标签名' : '复制失败')
         })
       }
     }
@@ -1923,7 +1975,7 @@ function exportTodosCsv(list: Todo[], label: string): void {
   }
   const projectTitle = (name: string | null): string =>
     name ? (projects.value.find((project) => project.name === name)?.title ?? '') : ''
-  const header = ['状态', '优先级', '聚焦', '项目', '模块', '待办', '详情', '姓名', '创建时间', '完成时间', '截止日期']
+  const header = ['状态', '优先级', '聚焦', '项目', '标签', '待办', '详情', '姓名', '创建时间', '完成时间', '截止日期']
   const rows = list.map((todo) => [
     todo.completed ? '已完成' : todo.dismissed ? '不用处理' : '未完成',
     priorityLabel(todo.priority),
@@ -2088,11 +2140,11 @@ async function saveRenameModule(): Promise<void> {
   if (!current) return
   const to = current.text.trim()
   if (!to) {
-    renameError.value = '模块名称不能为空'
+    renameError.value = '标签名称不能为空'
     return
   }
   if (to.length > 32) {
-    renameError.value = '单个模块不能超过 32 个字符'
+    renameError.value = '单个标签不能超过 32 个字符'
     return
   }
   if (to === current.from) {
@@ -2101,7 +2153,7 @@ async function saveRenameModule(): Promise<void> {
   }
   const project = projects.value.find((item) => item.name === current.project)
   if (project && project.modules.includes(to)) {
-    renameError.value = '已存在同名模块'
+    renameError.value = '已存在同名标签'
     return
   }
   savingRename.value = true
@@ -2117,7 +2169,7 @@ async function saveRenameModule(): Promise<void> {
       activeModule.value = to
     }
     renaming.value = null
-    showToast('已重命名模块')
+    showToast('已重命名标签')
     void load({ silent: true })
   } catch (err) {
     renameError.value = inlineError(err)
@@ -2614,9 +2666,30 @@ onUnmounted(() => {
           <Button
             variant="ghost"
             size="icon"
+            class="ws-refresh-todos rounded-full"
+            :disabled="refreshing"
+            aria-label="刷新待办"
+            title="刷新待办列表"
+            @click="refreshTodos"
+          >
+            <svg
+              class="h-4 w-4"
+              :class="refreshing ? 'animate-spin' : ''"
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path d="M13 8a5 5 0 1 1-1.5-3.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+              <path d="M13 2.8v2.7H10.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </Button>
+          <span class="h-5 w-px shrink-0 bg-black/[0.07] dark:bg-white/10" aria-hidden="true"></span>
+          <Button
+            variant="ghost"
+            size="icon"
             class="ws-finished-toggle rounded-full"
-            :aria-label="showFinished ? '隐藏已验收项目的待办' : '显示已验收项目的待办'"
-            :title="showFinished ? '隐藏已验收项目的待办' : '显示已验收项目的待办'"
+            :aria-label="showFinished ? '隐藏已归档项目的待办' : '显示已归档项目的待办'"
+            :title="showFinished ? '隐藏已归档项目的待办' : '显示已归档项目的待办'"
             :aria-pressed="showFinished"
             @click="showFinished = !showFinished"
           >
@@ -2687,7 +2760,7 @@ onUnmounted(() => {
             size="icon"
             class="ws-import-toggle rounded-full"
             aria-label="粘贴导入待办"
-            title="粘贴导入待办（Excel 项目 / 模块 / 待办）"
+            title="粘贴导入待办（Excel 项目 / 标签 / 待办）"
             @click="importOpen = true"
           >
             <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -2767,9 +2840,9 @@ onUnmounted(() => {
         <SearchSelect
           v-model="filterModuleModel"
           :options="filterModuleOptions"
-          label="模块"
+          label="标签"
           :active="activeModule !== null"
-          aria-label="按模块筛选"
+          aria-label="按标签筛选"
           class="w-[140px] shrink-0"
         />
         <SearchSelect
@@ -2861,38 +2934,21 @@ onUnmounted(() => {
             <input v-model="createdTo" type="date" class="ws-date min-w-0 flex-1" aria-label="创建时间止" />
           </div>
         </div>
-        <div class="ws-date-field min-w-0" data-date-field="completed">
+        <div class="ws-date-field min-w-0" data-date-field="finished">
           <div class="mb-1.5 flex h-5 items-center justify-between gap-2 text-[11px]">
-            <span class="font-medium">完成时间</span>
+            <span class="font-medium">完成 / 不用处理时间</span>
             <button
-              v-if="hasCompletedFilter"
+              v-if="hasFinishedFilter"
               type="button"
               class="ws-date-clear rounded-full px-1 text-[#007AFF] transition-colors hover:bg-[#007AFF]/[0.08] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/20 dark:text-[#64B5FF] dark:hover:bg-[#0A84FF]/[0.14]"
-              title="清除完成时间筛选"
-              @click="completedFrom = ''; completedTo = ''"
+              title="清除完成 / 不用处理时间筛选"
+              @click="clearFinishedFilter"
             >清除</button>
           </div>
           <div class="flex items-center gap-1.5">
-            <input v-model="completedFrom" type="date" class="ws-date min-w-0 flex-1" aria-label="完成时间起" />
+            <input v-model="finishedFromModel" type="date" class="ws-date min-w-0 flex-1" aria-label="完成或不用处理时间起" />
             <span class="shrink-0 text-[10px] opacity-60">至</span>
-            <input v-model="completedTo" type="date" class="ws-date min-w-0 flex-1" aria-label="完成时间止" />
-          </div>
-        </div>
-        <div class="ws-date-field min-w-0" data-date-field="dismissed">
-          <div class="mb-1.5 flex h-5 items-center justify-between gap-2 text-[11px]">
-            <span class="font-medium">不用处理时间</span>
-            <button
-              v-if="hasDismissedFilter"
-              type="button"
-              class="ws-date-clear rounded-full px-1 text-[#007AFF] transition-colors hover:bg-[#007AFF]/[0.08] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/20 dark:text-[#64B5FF] dark:hover:bg-[#0A84FF]/[0.14]"
-              title="清除不用处理时间筛选"
-              @click="dismissedFrom = ''; dismissedTo = ''"
-            >清除</button>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <input v-model="dismissedFrom" type="date" class="ws-date min-w-0 flex-1" aria-label="不用处理时间起" />
-            <span class="shrink-0 text-[10px] opacity-60">至</span>
-            <input v-model="dismissedTo" type="date" class="ws-date min-w-0 flex-1" aria-label="不用处理时间止" />
+            <input v-model="finishedToModel" type="date" class="ws-date min-w-0 flex-1" aria-label="完成或不用处理时间止" />
           </div>
         </div>
         <div class="ws-date-field min-w-0" data-date-field="due">
@@ -3115,8 +3171,8 @@ onUnmounted(() => {
           {{ project.title }}
         </option>
       </Select>
-      <Select v-model="moveModule" class="w-[140px]" :disabled="!moveProject" aria-label="目标模块">
-        <option value="">不分模块</option>
+      <Select v-model="moveModule" class="w-[140px]" :disabled="!moveProject" aria-label="目标标签">
+        <option value="">不分标签</option>
         <option v-for="name in moveModules" :key="name" :value="name">{{ name }}</option>
       </Select>
       <Button variant="primary" size="sm" :disabled="bulkBusy" @click="applyBulkMove">确定</Button>
@@ -3320,8 +3376,8 @@ onUnmounted(() => {
             size="icon"
             class="hidden shrink-0 transition-opacity duration-200 ease-[var(--ws-ease)] sm:inline-flex lg:opacity-0 lg:group-hover/project:opacity-100 lg:group-focus-within/project:opacity-100"
             :disabled="noteBusy !== null"
-            :aria-label="`查看 ${group.title} 的关联笔记`"
-            title="查看关联笔记"
+            :aria-label="`查看 ${group.title} 的关联文档`"
+            title="查看关联文档"
             @click="openRelatedNotes(`p:${group.key}`, { project: group.key })"
           >
             <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -3337,8 +3393,8 @@ onUnmounted(() => {
             variant="ghost"
             size="icon"
             class="hidden shrink-0 transition-opacity duration-200 ease-[var(--ws-ease)] sm:inline-flex lg:opacity-0 lg:group-hover/project:opacity-100 lg:group-focus-within/project:opacity-100"
-            :aria-label="`为 ${group.title} 新建笔记`"
-            title="新建笔记"
+            :aria-label="`为 ${group.title} 新建文档`"
+            title="新建文档"
             @click="createNoteHere({ project: group.key })"
           >
             <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -3355,8 +3411,8 @@ onUnmounted(() => {
             variant="ghost"
             size="icon"
             class="hidden sm:inline-flex"
-            :aria-label="`在 ${group.title} 下添加模块`"
-            title="添加模块"
+            :aria-label="`在 ${group.title} 下添加标签`"
+            title="添加标签"
             @click="startAddModule(group.key)"
           >
             <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -3389,8 +3445,8 @@ onUnmounted(() => {
             class="min-w-[160px] flex-1"
             maxlength="32"
             autofocus
-            :placeholder="`为「${group.title}」添加模块`"
-            :aria-label="`新模块名称`"
+            :placeholder="`为「${group.title}」添加标签`"
+            :aria-label="`新标签名称`"
             @keydown.esc="cancelAddModule"
           />
           <Button type="submit" variant="primary" :disabled="savingModule">
@@ -3435,7 +3491,7 @@ onUnmounted(() => {
                   class="min-w-[140px] flex-1"
                   maxlength="32"
                   autofocus
-                  :aria-label="`重命名模块 ${moduleGroup.label}`"
+                  :aria-label="`重命名标签 ${moduleGroup.label}`"
                   @keydown.esc="cancelRenameModule"
                 />
                 <Button type="submit" variant="primary" size="sm" :disabled="savingRename">
@@ -3524,8 +3580,8 @@ onUnmounted(() => {
                   size="icon"
                   class="hidden shrink-0 transition-opacity duration-200 ease-[var(--ws-ease)] sm:inline-flex lg:opacity-0 lg:group-hover/module:opacity-100 lg:group-focus-within/module:opacity-100"
                   :disabled="noteBusy !== null"
-                  :aria-label="`查看 ${moduleGroup.label} 的关联笔记`"
-                  title="查看关联笔记"
+                  :aria-label="`查看 ${moduleGroup.label} 的关联文档`"
+                  title="查看关联文档"
                   @click="openRelatedNotes(`m:${group.key}:${moduleGroup.key}`, { project: group.key, module: moduleGroup.key })"
                 >
                   <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -3541,8 +3597,8 @@ onUnmounted(() => {
                   variant="ghost"
                   size="icon"
                   class="hidden shrink-0 transition-opacity duration-200 ease-[var(--ws-ease)] sm:inline-flex lg:opacity-0 lg:group-hover/module:opacity-100 lg:group-focus-within/module:opacity-100"
-                  :aria-label="`为 ${moduleGroup.label} 新建笔记`"
-                  title="新建笔记"
+                  :aria-label="`为 ${moduleGroup.label} 新建文档`"
+                  title="新建文档"
                   @click="createNoteHere({ project: group.key, module: moduleGroup.key })"
                 >
                   <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -3559,8 +3615,8 @@ onUnmounted(() => {
                   variant="ghost"
                   size="icon"
                   class="hidden shrink-0 transition-opacity duration-200 ease-[var(--ws-ease)] sm:inline-flex lg:opacity-0 lg:group-hover/module:opacity-100 lg:group-focus-within/module:opacity-100"
-                  :aria-label="`重命名模块 ${moduleGroup.label}`"
-                  title="重命名模块"
+                  :aria-label="`重命名标签 ${moduleGroup.label}`"
+                  title="重命名标签"
                   @click="startRenameModule(group.key, moduleGroup.key)"
                 >
                   <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -3624,11 +3680,11 @@ onUnmounted(() => {
           <p
             v-if="!group.modules.length && group.key"
             class="px-3 pb-1 text-[12px] text-[#1d1d1f]/35 dark:text-[#f5f5f7]/30"
-          >还没有模块，点右侧 + 添加。</p>
+          >还没有标签，点右侧 + 添加。</p>
           <QuickAddTodo
             v-if="!selecting"
             :create="(title) => quickCreate(group.key, '', title)"
-            :placeholder="group.key ? `添加到「${group.title}」（不分模块）…` : '添加待办…'"
+            :placeholder="group.key ? `添加到「${group.title}」（不分标签）…` : '添加待办…'"
           />
         </div>
       </section>
@@ -3700,7 +3756,7 @@ onUnmounted(() => {
           </div>
           <div class="flex flex-col gap-1.5">
             <span class="text-[12px] font-medium text-[#6e6e73] dark:text-[#98989d]">
-              模块（可选，回车或逗号分隔）
+              标签（可选，回车或逗号分隔）
             </span>
             <ModuleEditor ref="projectEditor" v-model="newProjectModules" />
           </div>
@@ -3739,7 +3795,7 @@ onUnmounted(() => {
         aria-hidden="true"
       >
         <span class="ws-todo-drag-ghost__title">{{ dragTodo.title }}</span>
-        <span class="ws-todo-drag-ghost__hint">{{ dragTargetLabel || '拖到项目或模块' }}</span>
+        <span class="ws-todo-drag-ghost__hint">{{ dragTargetLabel || '拖到项目或标签' }}</span>
       </div>
     </Teleport>
 

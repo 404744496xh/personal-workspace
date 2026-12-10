@@ -150,7 +150,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <Modal title="笔记模板" size="wide" @close="emit('close')">
+  <Modal title="文档模板" size="wide" @close="emit('close')">
     <div class="ws-template-manager grid gap-5 md:grid-cols-[220px_1fr]">
       <aside class="min-w-0">
         <div class="flex items-center justify-between gap-2">
@@ -201,10 +201,10 @@ onMounted(() => {
           rows="14"
           maxlength="8000"
           aria-label="模板内容"
-          placeholder="新建空白笔记时会填入这段内容"
+          placeholder="新建空白文档时会填入这段内容"
         />
         <p class="mt-2 text-[12px] text-[#6e6e73] dark:text-[#98989d]">
-          新建空白笔记时，模板会以按钮形式显示在标题下方。
+          新建空白文档时，模板会以按钮形式显示在标题下方。
         </p>
         <p
           v-if="error"

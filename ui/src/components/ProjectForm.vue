@@ -58,6 +58,7 @@ const status = ref<ProjectStatus>(
 const timeline = ref<TimelineRow[]>(toTimeline(props.project))
 const note = ref(props.project?.note ?? '')
 const linksText = ref((props.project?.links ?? []).join('\n'))
+const reportExcluded = ref(props.project?.reportExcluded === true)
 const editor = ref<InstanceType<typeof ModuleEditor> | null>(null)
 const localError = ref('')
 
@@ -154,7 +155,8 @@ function submit(): void {
     status: status.value,
     note: note.value.trim(),
     links,
-    tags: props.project?.tags ?? []
+    tags: props.project?.tags ?? [],
+    reportExcluded: reportExcluded.value
   }
   if (props.project) {
     payload.statusHistory = timeline.value.map((row) => ({
@@ -175,7 +177,7 @@ function submit(): void {
       </label>
 
       <div class="ws-field flex flex-col gap-1.5">
-        <span class="text-[12px] font-medium text-[#6e6e73] dark:text-[#98989d]">模块</span>
+        <span class="text-[12px] font-medium text-[#6e6e73] dark:text-[#98989d]">标签</span>
         <ModuleEditor ref="editor" v-model="modules" @rename="onModuleRename" />
       </div>
 
@@ -274,6 +276,14 @@ function submit(): void {
       <label class="ws-field flex flex-col gap-1.5">
         <span class="text-[12px] font-medium text-[#6e6e73] dark:text-[#98989d]">备注</span>
         <Textarea v-model="note" maxlength="2000" rows="3" placeholder="项目目标、当前阶段或风险"></Textarea>
+      </label>
+
+      <label class="ws-field flex items-start gap-2 rounded-[12px] bg-black/[0.03] px-3 py-2 dark:bg-white/[0.04]">
+        <input v-model="reportExcluded" type="checkbox" class="mt-0.5 h-4 w-4 accent-[#007AFF]">
+        <span class="flex flex-col">
+          <span class="text-[13px] font-medium">不参与汇报</span>
+          <span class="text-[12px] text-[#6e6e73] dark:text-[#98989d]">勾选后，该项目的待办、文档、阶段与进度都不进入周报 / 月报 / 年终总结；已归档项目会自动排除，无需勾选</span>
+        </span>
       </label>
 
       <label class="ws-field flex flex-col gap-1.5">

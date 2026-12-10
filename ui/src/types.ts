@@ -1,7 +1,7 @@
 import type { ProjectStatus } from './projectStatus'
 
 export type Priority = 'HIGH' | 'MEDIUM' | 'LOW'
-export type Recurrence = 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY'
+export type Recurrence = 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'
 export type RecordSource = 'USER' | 'AGENT'
 
 export interface ProjectStatusChange {
@@ -19,6 +19,7 @@ export interface Project {
   tags: string[]
   statusHistory?: ProjectStatusChange[]
   source?: RecordSource | null
+  reportExcluded?: boolean
 }
 
 export interface Todo {
@@ -71,6 +72,7 @@ export interface ProjectPayload {
   note?: string | null
   links?: string[]
   tags?: string[]
+  reportExcluded?: boolean
 }
 
 export interface QuickCmd {
@@ -137,6 +139,61 @@ export interface NoteTemplateResponse {
   templates: NoteTemplate[] | null
 }
 
+export interface SkillFile {
+  path: string
+  size: number
+  contentType: string
+  text: boolean
+  content: string
+}
+
+export interface SkillSummary {
+  name: string
+  title: string
+  slug: string
+  description: string | null
+  projects: string[]
+  tags: string[]
+  fileCount: number
+  totalSize: number
+  source: 'USER' | 'AGENT' | null
+  updatedAt: string
+}
+
+export interface Skill {
+  name: string
+  title: string
+  slug: string
+  description: string | null
+  content: string
+  projects: string[]
+  tags: string[]
+  files: SkillFile[]
+  source: 'USER' | 'AGENT' | null
+  updatedAt: string
+}
+
+export interface SkillImportResult {
+  total: number
+  imported: SkillSummary[]
+  skipped: { slug: string; title: string; reason: string }[]
+}
+
+export interface SkillPayload {
+  title: string
+  slug: string
+  description?: string | null
+  content?: string
+  projects?: string[]
+  tags?: string[]
+}
+
+export interface ProjectAgents {
+  project: string
+  content: string
+  updatedAt: string | null
+}
+
 export interface ReportPayload {
   view: 'month' | 'week' | 'year'
   start: string
@@ -145,6 +202,11 @@ export interface ReportPayload {
 
 export interface ReportResult {
   title: string
+  content: string
+  todo?: string | null
+}
+
+export interface AiEditResult {
   content: string
 }
 
@@ -175,9 +237,50 @@ export interface AiImportResponse {
   rows: AiImportRow[]
 }
 
+export interface AiTestResult {
+  ok: boolean
+  model: string
+  latencyMs: number
+  reply: string
+}
+
+export interface ReportDefaults {
+  requirements: string
+  weekTemplate: string
+  monthTemplate: string
+  yearTemplate: string
+}
+
+export interface WorkspaceSettings {
+  collapseShortcut: string
+  quickTodoShortcut: string
+  searchShortcut: string
+  aiBaseUrl: string
+  aiModel: string
+  aiApiKey: string
+  reportOwnerName: string
+  reportGroupName: string
+  reportRequirements: string
+  weekTemplate: string
+  monthTemplate: string
+  yearTemplate: string
+  autoWeeklyEnabled: boolean
+  autoWeeklyDay: number
+  autoWeeklyTime: string
+  autoMonthlyEnabled: boolean
+  autoMonthlyDay: number
+  autoMonthlyTime: string
+  autoYearlyEnabled: boolean
+  autoYearlyMonth: number
+  autoYearlyDay: number
+  autoYearlyTime: string
+}
+
 export interface BackupCounts {
   todos: number
   projects: number
   commands: number
   notes: number
+  skills: number
+  projectAgents: number
 }

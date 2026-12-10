@@ -239,7 +239,7 @@ onUnmounted(() => {
     </div>
 
     <p class="mt-3 text-[11px] leading-relaxed text-[#6e6e73] dark:text-[#98989d]">
-      导入后仍可在笔记里编辑。已导入的文章再次导入时，只更新标题和正文。
+      导入后仍可在文档里编辑。已导入的文章再次导入时，只更新标题和正文。
     </p>
   </Modal>
 </template>

@@ -12,7 +12,8 @@ public record ProjectView(
     List<String> links,
     List<String> tags,
     List<StatusChangeView> statusHistory,
-    String source
+    String source,
+    Boolean reportExcluded
 ) {
 
     public record StatusChangeView(String status, String startedAt) {
@@ -24,7 +25,12 @@ public record ProjectView(
 
     public static String statusOf(WorkspaceProject.Spec spec) {
         var status = spec.getStatus();
-        return status == null || status.isBlank() ? "DEV" : status;
+        return normalizeStatus(status == null || status.isBlank() ? "DEV" : status);
+    }
+
+    // 旧版本用 ACCEPTED 表示收尾，新模型对应已归档
+    private static String normalizeStatus(String status) {
+        return "ACCEPTED".equals(status) ? "ARCHIVED" : status;
     }
 
     public static ProjectView of(WorkspaceProject project) {
@@ -38,7 +44,8 @@ public record ProjectView(
             spec.getLinks() == null ? List.of() : List.copyOf(spec.getLinks()),
             spec.getTags() == null ? List.of() : List.copyOf(spec.getTags()),
             historyOf(project),
-            sourceOf(spec.getSource())
+            sourceOf(spec.getSource()),
+            Boolean.TRUE.equals(spec.getReportExcluded())
         );
     }
 
@@ -51,7 +58,8 @@ public record ProjectView(
         if (history != null && !history.isEmpty()) {
             var changes = history.stream()
                 .filter(change -> change != null && change.getStatus() != null)
-                .map(change -> new StatusChangeView(change.getStatus(), change.getStartedAt()))
+                .map(change -> new StatusChangeView(
+                    normalizeStatus(change.getStatus()), change.getStartedAt()))
                 .toList();
             if (!changes.isEmpty()) {
                 return changes;

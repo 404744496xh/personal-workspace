@@ -5,7 +5,9 @@ import TodosView from './views/TodosView.vue'
 import ProjectsView from './views/ProjectsView.vue'
 import CommandsView from './views/CommandsView.vue'
 import NotesView from './views/NotesView.vue'
-import BackupView from './views/BackupView.vue'
+import SkillsView from './views/SkillsView.vue'
+import ReportsView from './views/ReportsView.vue'
+import SettingsView from './views/SettingsView.vue'
 import GlobalSearch from './components/GlobalSearch.vue'
 import ContextMenu from './components/ContextMenu.vue'
 import Toast from './components/Toast.vue'
@@ -13,13 +15,13 @@ import { useContextMenu } from './contextMenu'
 import type { ContextMenuItem } from './contextMenu'
 import { useToast } from './lib/toast'
 import { copyText } from './utils'
-import { setCommandsTarget, setNotesTarget, setSearchTarget, setTodosTarget } from './searchTarget'
+import { setCommandsTarget, setNotesTarget, setReportTarget, setSearchTarget, setTodosTarget } from './searchTarget'
 import type { CommandsTarget, NotesTarget, TodosTarget } from './searchTarget'
 import { scheme, toggleScheme } from './theme'
 import { toolsCollapsed } from './collapse'
 import type { SearchType } from './types'
 
-type TabKey = 'home' | 'todos' | 'projects' | 'commands' | 'notes' | 'backup'
+type TabKey = 'home' | 'todos' | 'projects' | 'commands' | 'notes' | 'skills' | 'reports'
 type AuthState = 'ok' | 'unauthorized'
 
 interface NavItem {
@@ -29,15 +31,17 @@ interface NavItem {
 }
 
 const navItems: NavItem[] = [
-  { key: 'todos', label: '待办', subtitle: '按项目与模块整理待办' },
-  { key: 'projects', label: '项目', subtitle: '项目状态、模块与关联链接' },
+  { key: 'todos', label: '待办', subtitle: '按项目与标签整理待办' },
+  { key: 'projects', label: '项目', subtitle: '项目状态、标签与关联链接' },
   { key: 'commands', label: '命令', subtitle: '常用命令一键复制' },
-  { key: 'notes', label: '笔记', subtitle: 'Markdown 笔记与关联项目待办' },
-  { key: 'backup', label: '备份', subtitle: '导出与导入个人数据' }
+  { key: 'notes', label: '文档', subtitle: 'Markdown 文档与关联项目待办' },
+  { key: 'skills', label: 'Skill', subtitle: 'Skill 包与项目 AGENTS.md' },
+  { key: 'reports', label: '报告', subtitle: '周报、月报与年终总结' }
 ]
 
 const tab = ref<TabKey>(takeReloadTab())
 const viewKey = ref(0)
+const settingsOpen = ref(false)
 const SIDEBAR_KEY = 'workspace:sidebar-hidden'
 const sidebarHidden = ref(localStorage.getItem(SIDEBAR_KEY) === '1')
 const rootElement = document.getElementById('workspace-app')
@@ -209,6 +213,8 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', keepSessionAlive)
   if (keepAliveTimer) window.clearInterval(keepAliveTimer)
 })
+
+const userInitial = computed(() => (me.value?.username ?? "?").slice(0, 1).toUpperCase())
 
 const current = computed(() => {
   if (tab.value === 'home') return { label: '概览', subtitle: '日历与待办一览' }
@@ -405,6 +411,12 @@ function onOpenNotes(target: NotesTarget): void {
   viewKey.value += 1
 }
 
+function onOpenReports(noteName: string): void {
+  setReportTarget(noteName)
+  tab.value = 'reports'
+  viewKey.value += 1
+}
+
 function onOpenTodos(target: TodosTarget): void {
   setTodosTarget(target)
   tab.value = 'todos'
@@ -539,40 +551,72 @@ function toggleSidebar(): void {
             @unauthorized="onUnauthorized"
           />
           <div
-            class="ws-sidebar-footer flex items-center gap-1.5 border-t border-black/[0.06] px-1 pt-2 text-[12px] dark:border-white/[0.08]"
+            class="ws-sidebar-footer flex flex-col gap-1.5 border-t border-black/[0.06] px-1 pt-2 text-[12px] dark:border-white/[0.08]"
           >
-            <span class="ws-user min-w-0 flex-1 truncate text-[#6e6e73] dark:text-[#98989d]" :title="me?.username ?? ''">
-              {{ me?.username ?? '…' }}
-            </span>
-            <button
-              type="button"
-              class="ws-theme-toggle inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#6e6e73] transition-colors duration-150 hover:bg-black/[0.05] hover:text-[#1d1d1f] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/25 dark:text-[#98989d] dark:hover:bg-white/[0.08] dark:hover:text-[#f5f5f7]"
-              :aria-label="themeAction"
-              :title="themeAction"
-              @click="toggleScheme"
-            >
-              <svg v-if="scheme === 'dark'" class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <circle cx="8" cy="8" r="3" stroke="currentColor" stroke-width="1.4" />
-                <path
-                  d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M3.4 12.6l1.3-1.3M11.3 4.7l1.3-1.3"
-                  stroke="currentColor"
-                  stroke-width="1.4"
-                  stroke-linecap="round"
-                />
-              </svg>
-              <svg v-else class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path
-                  d="M13.2 9.8a5.6 5.6 0 01-7-7 5.8 5.8 0 107 7z"
-                  stroke="currentColor"
-                  stroke-width="1.4"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </button>
-            <a
-              class="ws-link shrink-0 rounded-full px-2 py-1 font-medium text-[#007AFF] transition-opacity duration-150 hover:opacity-70 dark:text-[#64B5FF]"
-              href="/"
-            >返回站点</a>
+            <div class="ws-user flex min-w-0 items-center gap-2 px-1">
+              <span class="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#007AFF]/[0.12] text-[11px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/[0.18] dark:text-[#64B5FF]">
+                {{ userInitial }}
+              </span>
+              <span class="truncate font-medium text-[#1d1d1f] dark:text-[#f5f5f7]" :title="me?.username ?? ''">
+                {{ me?.username ?? '…' }}
+              </span>
+            </div>
+            <div class="flex items-center gap-0.5">
+              <button
+                type="button"
+                class="ws-icon-btn ws-settings-toggle"
+                aria-label="打开设置"
+                title="设置"
+                @click="settingsOpen = true"
+              >
+                <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.6"
+                    stroke="currentColor"
+                    d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.241-.438.613-.43.992a7.723 7.723 0 0 1 0 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.991a6.932 6.932 0 0 1 0-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.086.22-.128.332-.183.582-.495.644-.869l.214-1.28Z"
+                  />
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.6"
+                    stroke="currentColor"
+                    d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+                  />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="ws-icon-btn ws-theme-toggle"
+                :aria-label="themeAction"
+                :title="themeAction"
+                @click="toggleScheme"
+              >
+                <svg v-if="scheme === 'dark'" class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                  />
+                  <circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="1.6" />
+                </svg>
+                <svg v-else class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M20 14.4A8 8 0 1 1 9.6 4a6.4 6.4 0 0 0 10.4 10.4Z"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </button>
+              <span class="mx-1 h-4 w-px bg-black/[0.08] dark:bg-white/[0.10]" aria-hidden="true"></span>
+              <a
+                class="ws-link ml-auto rounded-full px-2 py-1 font-medium text-[#007AFF] transition-colors duration-150 hover:bg-[#007AFF]/[0.08] dark:text-[#64B5FF] dark:hover:bg-[#0A84FF]/[0.12]"
+                href="/"
+              >返回站点</a>
+            </div>
           </div>
         </div>
       </aside>
@@ -584,7 +628,7 @@ function toggleSidebar(): void {
         >
           <p class="ws-state-title text-[15px] font-semibold">请先登录</p>
           <p class="ws-muted max-w-[360px] text-[13px] text-[#6e6e73] dark:text-[#98989d]">
-            登录后即可访问自己的待办、项目、命令与笔记。
+            登录后即可访问自己的待办、项目、命令与文档。
           </p>
           <a
             class="ws-btn inline-flex min-h-11 items-center justify-center rounded-full bg-[#007AFF] px-4 text-[13px] font-medium text-white transition-colors duration-200 ease-[var(--ws-ease)] hover:bg-[#0071EB] dark:bg-[#0A84FF] dark:hover:bg-[#2E96FF]"
@@ -598,6 +642,7 @@ function toggleSidebar(): void {
           @open-todos="onOpenTodos"
           @open-projects="onHomeOpenProjects"
           @open-notes="onOpenNotes"
+          @open-reports="onOpenReports"
         />
         <TodosView
           v-else-if="tab === 'todos'"
@@ -625,11 +670,17 @@ function toggleSidebar(): void {
           @open-projects="onHomeOpenProjects"
           @open-todos="onOpenTodos"
         />
-        <BackupView
-          v-else
+        <SkillsView
+          v-else-if="tab === 'skills'"
           :key="viewKey"
           @unauthorized="onUnauthorized"
         />
+        <ReportsView
+          v-else-if="tab === 'reports'"
+          :key="viewKey"
+          @unauthorized="onUnauthorized"
+        />
+
       </main>
     </div>
 
@@ -651,6 +702,12 @@ function toggleSidebar(): void {
       :items="globalMenu.items"
       @close="globalMenu.open = false"
     />
+    <SettingsView
+      v-if="settingsOpen"
+      @close="settingsOpen = false"
+      @unauthorized="onUnauthorized; settingsOpen = false"
+    />
+
     <Toast :message="globalToast" />
   </div>
 </template>

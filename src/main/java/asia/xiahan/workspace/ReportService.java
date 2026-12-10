@@ -4,6 +4,7 @@ import asia.xiahan.workspace.dto.NoteSummary;
 import asia.xiahan.workspace.dto.ProjectView;
 import asia.xiahan.workspace.dto.ReportRequest;
 import asia.xiahan.workspace.dto.ReportResponse;
+import asia.xiahan.workspace.dto.WorkspaceSettingsView;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -20,11 +21,10 @@ import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
-import run.halo.app.extension.ConfigMap;
+import run.halo.app.core.extension.User;
 import run.halo.app.extension.ReactiveExtensionClient;
-import tools.jackson.databind.json.JsonMapper;
 
-// 周期报告：后端聚合全部待办、项目与笔记，再交给同一个 OpenAI 兼容模型写成 Markdown
+// 周期报告：后端聚合全部待办、项目与文档，再交给同一个 OpenAI 兼容模型写成 Markdown
 @Component
 public class ReportService {
 
@@ -33,60 +33,54 @@ public class ReportService {
     private static final int MAX_NOTE_EXCERPT = 500;
     private static final int MAX_PROJECT_NOTE = 240;
     private static final int MAX_PROJECT_LINKS = 6;
-    private static final int MAX_PROJECT_NOTES = 5;
     private static final int MAX_OPEN_ITEMS = 12;
+    private static final int MAX_PROJECT_TODOS = 15;
+    private static final int MAX_RECENT_NOTES = 2;
+    private static final int MAX_RECENT_NOTE_EXCERPT = 240;
     // 历史结构化回顾已下线，但仍要从 AI 报告素材中排除
     private static final Pattern REPORT_TITLE = Pattern.compile(
         "^(?:\\d{4} 年 \\d{1,2} 月工作月报|\\d{4}-\\d{2}-\\d{2} ~ \\d{4}-\\d{2}-\\d{2} 工作周报"
-            + "|\\d{4} 年工作年报|\\d{4} 年 \\d{1,2} 月工作回顾"
+            + "|\\d{4} 年终总结|\\d{4} 年终述职|\\d{4} 年工作年报|\\d{4} 年 \\d{1,2} 月工作回顾"
             + "|\\d{4}-\\d{2}-\\d{2} ~ \\d{4}-\\d{2}-\\d{2} 工作回顾)$");
 
-    private static final String SETTINGS_CONFIG_MAP = "personal-workspace-config";
-    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
     private static final String BASE_SYSTEM_PROMPT = """
-        你是软件研发团队的工作汇报助手。请根据用户提供的真实工作数据，写一份可以直接发给直属上级或项目群的中文周报/月报/年报正文。
+        你是软件研发团队的工作汇报助手。请根据用户提供的真实工作数据，写一份可以直接发给直属上级或项目群的中文周报 / 月报 / 年终总结正文。
         必须遵守的规则：
-        1. 只使用提供的数据。不要虚构项目、数字、人名、截止时间、动作或结论；没有数据支撑的内容直接省略或写「待补充」，不要用空话填充。
-        2. 严格按 <template> 中的结构撰写正文；模板里的写作提示只用于指导内容，不要原样输出，也不要输出模板说明。
-        3. 周报使用「本周 / 下周」，月报使用「本月 / 下月」，年报使用「本年 / 明年」。正文不要输出一级标题，也不要使用代码围栏。
-        4. Markdown 表格最多 4 列，确保能正常渲染。
+        1. 只使用提供的数据和基于数据的合理推断。不要虚构项目、数字、人名或确定日期；推断不出具体日期、验收标准时写「待确认」，不要用空话填充。
+        2. 严格按 <requirements> 中的通用写作要求和 <template> 中的结构输出；两者都只是写作指导，不要原样输出说明文字。
+        3. 周报使用「本周 / 下周」，月报使用「本月 / 下月」，年终总结使用「本年 / 明年」；模板标题里的时间词要按当前周期替换。正文不要输出一级标题，也不要使用代码围栏。
+        4. Markdown 表格最多 6 列，列数以模板为准；只有模板明确允许多行的单元格才用 <br> 分行，其余单元格保持单行。
+        5. 按项目组织：只写本周期有动态的活跃项目，没有动态的项目不写；没有跨项目共性时不要合并成空泛总结。
+        6. 动笔前先通读全部素材：项目当前阶段与阶段变更、项目说明、本周期新增 / 完成 / 不用处理 / 未完成待办及其详情、本周期文档与近期文档的标题和摘要。
+        7. 结果导向，写结果不写过程：每条包含动作、产出、结果或数据变化，项目写清从什么状态到什么状态；禁止流水账、形容词堆砌、只写「做了 / 推进了」。
+        8. 进度优先使用数据里的「待办完成率」，写成「进度：XX%」；数据里没有就写「进度：待确认」，不要编造百分比。
+        9. 全文控制在一分钟内能读完：领导只关心进展、风险、需要支持和下一步；本周期没有结果时写进度和阶段产出，不虚构结果。
+        10. 若数据里给了「报告抬头」，正文第一行原样输出该抬头，再空一行开始第一节；没有就不输出。
+        11. 模板没有要求的章节不要自行增加；模板标注「可省略」的章节没有内容时，按模板说明省略或只保留标题。
         """;
 
-    // 与 settings.yaml 中 reportTemplate 的默认值保持一致，配置缺失或为空时使用
-    private static final String DEFAULT_TEMPLATE = """
-        写作要求（不要输出本段）：务实具体、少套话，不使用「赋能、闭环、抓手、持续深耕」等词；正文 900-1600 字。
+    private static final String DEFAULT_REQUIREMENTS = ReportDefaults.REQUIREMENTS;
 
-        ## 一、结论
-        用 2-3 句话给出整体状态（正常 / 有风险）、本期最重要的结果与最大风险，结论先行，并带上关键数字（新增 / 完成 / 不用处理、项目数）。仅当存在超过 7 天未完成、高优先级未完成或明显逾期时判为「有风险」；没有明确证据不要写「已阻塞」。
+    private static final String DEFAULT_WEEK_TEMPLATE = ReportDefaults.WEEK_TEMPLATE;
 
-        ## 二、目标与进度
-        Markdown 表格：项目 | 状态 | 本期进展 | 剩余工作。覆盖仍有剩余工作或本期有动向的项目；没有可靠百分比时用阶段或交付物描述，不编造百分比。
+    private static final String DEFAULT_MONTH_TEMPLATE = ReportDefaults.MONTH_TEMPLATE;
 
-        ## 三、关键交付与成果
-        3-5 条（数据不足时可减少）。每条写成「做了什么 → 结果/影响」，合并同类事项；优先写已完成、已验证或已交付的结果，不要逐条抄待办标题。
-
-        ## 四、风险、阻塞与资源需求
-        有风险时用 Markdown 表格：风险 | 影响 | 建议应对 | 需要支持。只能基于数据中的逾期、长期未完成、高优先级未完成、项目状态长期未推进等线索；需要支持无法从数据判断时填「待确认」。没有风险时写「暂无明显阻塞」。
-
-        ## 五、下期计划
-        3-5 条，按优先级排序（高/中/低）。来自未完成待办和项目剩余工作，每条写清预期结果或检查点；不要写「继续推进」这类无法验收的表述。
-
-        ## 六、知识沉淀
-        2-4 条，从本期笔记中提炼可复用的方案、结论或经验；没有笔记时省略本节。
-        """;
+    private static final String DEFAULT_YEAR_TEMPLATE = ReportDefaults.YEAR_TEMPLATE;
 
     private static final ZoneId ZONE = ZoneId.systemDefault();
 
     private final WorkspaceDataAccess dataAccess;
     private final AiImportService ai;
     private final ReactiveExtensionClient client;
+    private final SettingsService settingsService;
 
     public ReportService(WorkspaceDataAccess dataAccess, AiImportService ai,
-        ReactiveExtensionClient client) {
+        ReactiveExtensionClient client, SettingsService settingsService) {
         this.dataAccess = dataAccess;
         this.ai = ai;
         this.client = client;
+        this.settingsService = settingsService;
     }
 
     public Mono<ReportResponse> generate(String owner, ReportRequest request) {
@@ -102,42 +96,83 @@ public class ReportService {
         if (ChronoUnit.DAYS.between(start, end) > MAX_PERIOD_DAYS) {
             throw ApiException.badRequest("统计周期不能超过一年");
         }
-        return Mono.zip(
-                dataAccess.listAllTodos(owner).collectList(),
-                dataAccess.listProjects(owner).collectList(),
-                dataAccess.listNotes(owner).collectList())
-            .flatMap(tuple -> {
-                var prompt = buildPrompt(view, start, end,
-                    tuple.getT1(), tuple.getT2(), tuple.getT3());
-                return reportTemplate()
-                    .flatMap(template -> ai.chat(systemPrompt(template), prompt))
-                    .map(raw -> new ReportResponse(titleOf(view, start, end), compose(raw)));
-            });
+        return settingsService.get(owner).flatMap(settings ->
+            reporterName(owner, settings.reportOwnerName()).flatMap(reporter ->
+                Mono.zip(
+                        dataAccess.listAllTodos(owner).collectList(),
+                        dataAccess.listProjects(owner).collectList(),
+                        dataAccess.listNotes(owner).collectList())
+                    .flatMap(tuple -> {
+                        var prompt = buildPrompt(view, start, end, reporter,
+                            reportHeader(settings.reportGroupName(), view, start, end),
+                            tuple.getT1(), tuple.getT2(), tuple.getT3());
+                        return reportTodoName(owner, view).flatMap(todoName ->
+                            ai.chat(owner, systemPrompt(requirementsFor(settings),
+                                    templateFor(view, settings)), prompt)
+                                .map(raw -> new ReportResponse(titleOf(view, start, end),
+                                    compose(raw), todoName)));
+                    })));
     }
 
-    private Mono<String> reportTemplate() {
-        return client.fetch(ConfigMap.class, SETTINGS_CONFIG_MAP)
-            .mapNotNull(configMap -> configMap.getData() == null
-                ? null : configMap.getData().get("ai"))
-            .map(ReportService::readTemplate)
-            .filter(template -> !template.isBlank())
-            .defaultIfEmpty(DEFAULT_TEMPLATE)
-            .onErrorResume(error -> Mono.just(DEFAULT_TEMPLATE));
-    }
-
-    private static String readTemplate(String json) {
-        try {
-            var node = JSON_MAPPER.readTree(json);
-            var template = node == null ? null : node.get("reportTemplate");
-            return template == null || template.isNull() ? "" : template.asString().trim();
-        } catch (Exception error) {
-            return "";
+    // 团队抬头，例如「团队名1130-1206」；未配置团队名时不输出
+    private static String reportHeader(String groupName, String view, LocalDate start,
+        LocalDate end) {
+        if (groupName == null || groupName.isBlank()) return "";
+        var group = groupName.trim();
+        if (view.equals("year")) {
+            return group + start.getYear() + "年终总结";
         }
+        if (view.equals("month")) {
+            return group + start.getYear() + "年" + start.getMonthValue() + "月";
+        }
+        return group
+            + String.format("%02d%02d", start.getMonthValue(), start.getDayOfMonth())
+            + "-" + String.format("%02d%02d", end.getMonthValue(), end.getDayOfMonth());
     }
 
-    private static String systemPrompt(String template) {
-        var value = template == null || template.isBlank() ? DEFAULT_TEMPLATE : template;
-        return BASE_SYSTEM_PROMPT + "\n<template>\n" + value.strip() + "\n</template>\n";
+    // 报告里的负责人：设置里的姓名优先，其次 Halo 昵称，最后用户名
+    private Mono<String> reporterName(String owner, String configured) {
+        if (configured != null && !configured.isBlank()) {
+            return Mono.just(configured.trim());
+        }
+        return client.fetch(User.class, owner)
+            .map(user -> user.getSpec() == null ? null : user.getSpec().getDisplayName())
+            .filter(name -> name != null && !name.isBlank())
+            .defaultIfEmpty(owner)
+            .onErrorResume(error -> Mono.just(owner));
+    }
+
+    private static String requirementsFor(WorkspaceSettingsView settings) {
+        if (settings.reportRequirements() == null || settings.reportRequirements().isBlank()) {
+            return DEFAULT_REQUIREMENTS;
+        }
+        return settings.reportRequirements();
+    }
+
+    private static String templateFor(String view, WorkspaceSettingsView settings) {
+        var custom = switch (view) {
+            case "month" -> settings.monthTemplate();
+            case "year" -> settings.yearTemplate();
+            default -> settings.weekTemplate();
+        };
+        if (custom != null && !custom.isBlank()) {
+            return custom;
+        }
+        return switch (view) {
+            case "month" -> DEFAULT_MONTH_TEMPLATE;
+            case "year" -> DEFAULT_YEAR_TEMPLATE;
+            default -> DEFAULT_WEEK_TEMPLATE;
+        };
+    }
+
+    private static String systemPrompt(String requirements, String template) {
+        var req = requirements == null || requirements.isBlank()
+            ? DEFAULT_REQUIREMENTS : requirements;
+        var tmpl = template == null || template.isBlank()
+            ? DEFAULT_WEEK_TEMPLATE : template;
+        return BASE_SYSTEM_PROMPT
+            + "\n<requirements>\n" + req.strip()
+            + "\n</requirements>\n\n<template>\n" + tmpl.strip() + "\n</template>\n";
     }
 
     private static LocalDate parseDate(String value, String label) {
@@ -151,9 +186,24 @@ public class ReportService {
         }
     }
 
+    // 生成报告时自动关联同名待办：周报 → 写周报，月报 → 写月报，年终总结 → 年终总结
+    private Mono<String> reportTodoName(String owner, String view) {
+        var candidates = switch (view) {
+            case "month" -> List.of("写月报", "月报");
+            case "year" -> List.of("年终总结", "写年终总结", "年终述职");
+            default -> List.of("写周报", "周报");
+        };
+        return dataAccess.listAllTodos(owner)
+            .filter(todo -> todo.getSpec() != null && todo.getMetadata() != null
+                && candidates.contains(todo.getSpec().getTitle()))
+            .next()
+            .map(todo -> todo.getMetadata().getName())
+            .defaultIfEmpty("");
+    }
+
     private static String titleOf(String view, LocalDate start, LocalDate end) {
         if (view.equals("year")) {
-            return start.getYear() + " 年工作年报";
+            return start.getYear() + " 年终总结";
         }
         if (view.equals("month")) {
             return start.getYear() + " 年 " + start.getMonthValue() + " 月工作月报";
@@ -161,23 +211,62 @@ public class ReportService {
         return start + " ~ " + end + " 工作周报";
     }
 
-    private String buildPrompt(String view, LocalDate start, LocalDate end,
-        List<WorkspaceTodo> todos, List<WorkspaceProject> projects,
+    private String buildPrompt(String view, LocalDate start, LocalDate end, String owner,
+        String header, List<WorkspaceTodo> todos, List<WorkspaceProject> projects,
         List<WorkspaceNote> notes) {
+        // 已归档或标记「不参与汇报」的项目不进入任何报告素材
+        var archivedProjectNames = projects.stream()
+            .filter(project -> project.getMetadata() != null
+                && ("ARCHIVED".equals(ProjectView.statusOf(project))
+                    || Boolean.TRUE.equals(project.getSpec() == null ? null
+                        : project.getSpec().getReportExcluded())))
+            .map(project -> project.getMetadata().getName())
+            .collect(Collectors.toSet());
+        var activeProjects = projects.stream()
+            .filter(project -> project.getMetadata() != null
+                && !archivedProjectNames.contains(project.getMetadata().getName()))
+            .toList();
+        var projectTitles = new LinkedHashMap<String, String>();
+        for (var project : activeProjects) {
+            if (project.getSpec() == null) continue;
+            projectTitles.put(project.getMetadata().getName(), project.getSpec().getTitle());
+        }
+        var reportTodos = todos.stream()
+            .filter(todo -> todo.getSpec() != null)
+            .filter(todo -> todo.getSpec().getProject() == null
+                || !archivedProjectNames.contains(todo.getSpec().getProject()))
+            .toList();
+        // 项目级待办完成率，作为报告里的「进度」数据源
+        var progressByProject = new LinkedHashMap<String, String>();
+        for (var project : activeProjects) {
+            if (project.getMetadata() == null) continue;
+            var name = project.getMetadata().getName();
+            long done = 0;
+            long open = 0;
+            for (var todo : reportTodos) {
+                if (todo.getSpec() == null || !name.equals(todo.getSpec().getProject())) continue;
+                if (todo.getSpec().isCompleted()) {
+                    done++;
+                } else if (!todo.getSpec().isDismissed()) {
+                    open++;
+                }
+            }
+            if (done + open > 0) {
+                progressByProject.put(name, Math.round(done * 100.0 / (done + open))
+                    + "%（完成 " + done + " / 未完成 " + open + "）");
+            }
+        }
         // 历史报告本身不作为素材，避免下一次报告引用上一次报告
         var sourceNotes = notes.stream()
             .filter(note -> note.getSpec() != null && !isGeneratedReport(note.getSpec().getTitle()))
+            .filter(note -> note.getSpec().getProject() == null
+                || !archivedProjectNames.contains(note.getSpec().getProject()))
             .toList();
-        var projectTitles = new LinkedHashMap<String, String>();
-        for (var project : projects) {
-            if (project.getMetadata() == null || project.getSpec() == null) continue;
-            projectTitles.put(project.getMetadata().getName(), project.getSpec().getTitle());
-        }
 
         var created = new ArrayList<WorkspaceTodo>();
         var completed = new ArrayList<WorkspaceTodo>();
         var dismissed = new ArrayList<WorkspaceTodo>();
-        for (var todo : todos) {
+        for (var todo : reportTodos) {
             if (todo.getSpec() == null) continue;
             if (inPeriod(createdDate(todo), start, end)) created.add(todo);
             if (inPeriod(dateOf(todo.getSpec().getCompletedAt()), start, end)) {
@@ -191,9 +280,8 @@ public class ReportService {
             }
         }
 
-        var open = todos.stream()
-            .filter(todo -> todo.getSpec() != null
-                && !todo.getSpec().isCompleted() && !todo.getSpec().isDismissed())
+        var open = reportTodos.stream()
+            .filter(todo -> !todo.getSpec().isCompleted() && !todo.getSpec().isDismissed())
             .toList();
         var staleBefore = LocalDate.now(ZONE).minusDays(7);
         var stale = open.stream()
@@ -202,147 +290,139 @@ public class ReportService {
                 return date != null && date.isBefore(staleBefore);
             })
             .toList();
+        var today = LocalDate.now(ZONE);
+        var overdue = open.stream()
+            .filter(todo -> {
+                var due = parseDueDate(todo.getSpec().getDueDate());
+                return due != null && due.isBefore(today);
+            })
+            .toList();
+        var highPriorityOpen = open.stream()
+            .filter(todo -> "HIGH".equals(todo.getSpec().getPriority()))
+            .toList();
+        var highOpen = highPriorityOpen.size();
 
-        var createdNames = namesOf(created);
-        var completedNames = namesOf(completed);
-        var dismissedNames = namesOf(dismissed);
-        var stats = new LinkedHashMap<String, ProjectStat>();
-        for (var project : projects) {
-            if (project.getMetadata() != null) {
-                stats.put(project.getMetadata().getName(), new ProjectStat());
-            }
-        }
-        for (var todo : todos) {
-            var spec = todo.getSpec();
-            if (spec == null || spec.getProject() == null) continue;
-            var stat = stats.get(spec.getProject());
-            if (stat == null) continue;
-            stat.total += 1;
-            if (!spec.isCompleted() && !spec.isDismissed()) stat.open += 1;
-            var name = todo.getMetadata() == null ? "" : todo.getMetadata().getName();
-            if (createdNames.contains(name)) stat.created += 1;
-            if (completedNames.contains(name)) stat.completed += 1;
-            if (dismissedNames.contains(name)) stat.dismissed += 1;
-        }
-
-        var notesByProject = sourceNotes.stream()
-            .filter(note -> note.getSpec() != null && note.getSpec().getProject() != null)
+        var activeNotes = sourceNotes.stream()
+            .filter(note -> note.getSpec() != null)
+            .filter(note -> inPeriod(noteDate(note), start, end))
+            .toList();
+        var notesByProject = activeNotes.stream()
+            .collect(Collectors.groupingBy(note -> {
+                var project = note.getSpec().getProject();
+                return project == null || project.isBlank()
+                    || !projectTitles.containsKey(project) ? "" : project;
+            }, Collectors.toList()));
+        // 本周期外的近期文档也作为阶段目标/里程碑的素材，按更新时间取最近几篇
+        var recentNotesByProject = sourceNotes.stream()
+            .filter(note -> note.getSpec() != null)
+            .filter(note -> !inPeriod(noteDate(note), start, end))
+            .filter(note -> {
+                var project = note.getSpec().getProject();
+                return project != null && projectTitles.containsKey(project);
+            })
             .collect(Collectors.groupingBy(note -> note.getSpec().getProject(),
-                Collectors.mapping(note -> note.getSpec().getTitle(), Collectors.toList())));
+                Collectors.collectingAndThen(Collectors.toList(), list -> list.stream()
+                    .sorted(Comparator.comparing(ReportService::noteDate,
+                        Comparator.nullsLast(Comparator.reverseOrder())))
+                    .limit(MAX_RECENT_NOTES)
+                    .toList())));
 
         var builder = new StringBuilder();
+        if (header != null && !header.isBlank()) {
+            builder.append("报告抬头：").append(header).append("\n");
+        }
         builder.append("统计周期：").append(start).append(" 至 ").append(end)
             .append("（").append(view.equals("year") ? "年报"
                 : (view.equals("month") ? "月报" : "周报"))
             .append("，共 ").append(ChronoUnit.DAYS.between(start, end) + 1).append(" 天）\n")
             .append("生成日期：").append(LocalDate.now(ZONE)).append("\n")
+            .append("报告人：").append(owner).append("\n")
             .append("统计口径：新增按创建时间；完成按完成时间；不用处理按标记时间（缺失时按创建时间）。\n")
-            .append("数据规模：待办 ").append(todos.size()).append(" 条，项目 ")
-            .append(projects.size()).append(" 个，笔记 ").append(sourceNotes.size()).append(" 篇。\n\n")
-            .append("一、待办动态（周期内）\n");
-        appendTodoGroup(builder, "新增", created, projectTitles);
-        appendTodoGroup(builder, "完成", completed, projectTitles);
-        appendTodoGroup(builder, "不用处理", dismissed, projectTitles);
+            .append("数据规模：待办 ").append(reportTodos.size()).append(" 条，活跃项目 ")
+            .append(activeProjects.size()).append(" 个，文档 ").append(activeNotes.size()).append(" 篇。\n\n")
+            .append("一、按项目的周期动态\n");
+
+        var activeProjectIds = projectTitles.keySet();
+        var createdByProject = groupTodosByProject(created, activeProjectIds);
+        var completedByProject = groupTodosByProject(completed, activeProjectIds);
+        var dismissedByProject = groupTodosByProject(dismissed, activeProjectIds);
+        var openByProject = groupTodosByProject(open, activeProjectIds);
+
+        var ordered = new ArrayList<>(activeProjects);
+        ordered.sort(Comparator
+            .comparingInt((WorkspaceProject project) -> statusRank(project) >= 5 ? 1 : 0)
+            .thenComparing(Comparator.comparingInt(
+                (WorkspaceProject project) -> statusRank(project)).reversed()));
+        var index = 1;
+        for (var project : ordered) {
+            if (project.getSpec() == null || project.getMetadata() == null) continue;
+            var name = project.getMetadata().getName();
+            appendProjectGroup(builder, index++, project, start, end,
+                createdByProject.getOrDefault(name, List.of()),
+                completedByProject.getOrDefault(name, List.of()),
+                dismissedByProject.getOrDefault(name, List.of()),
+                openByProject.getOrDefault(name, List.of()),
+                notesByProject.getOrDefault(name, List.of()),
+                recentNotesByProject.getOrDefault(name, List.of()),
+                progressByProject.getOrDefault(name, ""),
+                projectTitles);
+        }
+
+        var unclassifiedCreated = createdByProject.getOrDefault("", List.of());
+        var unclassifiedCompleted = completedByProject.getOrDefault("", List.of());
+        var unclassifiedDismissed = dismissedByProject.getOrDefault("", List.of());
+        var unclassifiedOpen = openByProject.getOrDefault("", List.of());
+        var unclassifiedNotes = notesByProject.getOrDefault("", List.of());
+        if (!unclassifiedCreated.isEmpty() || !unclassifiedCompleted.isEmpty()
+            || !unclassifiedDismissed.isEmpty() || !unclassifiedOpen.isEmpty()
+            || !unclassifiedNotes.isEmpty()) {
+            builder.append(index).append(". 未分类\n");
+            appendProjectPeriod(builder, unclassifiedCreated, unclassifiedCompleted,
+                unclassifiedDismissed, unclassifiedOpen, unclassifiedNotes,
+                List.of(), projectTitles);
+        }
+
+        builder.append("\n二、全局未完成与风险\n");
         builder.append("当前未完成 ").append(open.size()).append(" 条，其中创建超过 7 天 ")
-            .append(stale.size()).append(" 条。");
-        if (open.isEmpty()) {
-            builder.append("\n");
-        } else {
-            builder.append("按创建时间从早到晚的前 ").append(MAX_OPEN_ITEMS).append(" 条：\n");
-            open.stream()
-                .sorted(Comparator.comparing(ReportService::createdDate,
-                    Comparator.nullsLast(Comparator.naturalOrder())))
-                .limit(MAX_OPEN_ITEMS)
-                .forEach(todo -> builder.append(todoLine(todo, projectTitles)).append('\n'));
-        }
+            .append(stale.size()).append(" 条，已逾期 ").append(overdue.size())
+            .append(" 条，高优先级 ").append(highOpen).append(" 条。\n");
+        appendTodoList(builder, "逾期待办", overdue, projectTitles, 8);
+        appendTodoList(builder, "高优先级未完成", highPriorityOpen, projectTitles, 8);
+        appendTodoList(builder, "长期未完成", stale, projectTitles, 8);
 
-        builder.append("\n二、项目（全部属性）\n");
-        if (projects.isEmpty()) {
-            builder.append("（暂无项目）\n");
-        } else {
-            var ordered = new ArrayList<>(projects);
-            ordered.sort(Comparator
-                .comparingInt((WorkspaceProject project) -> statusRank(project) >= 4 ? 1 : 0)
-                .thenComparing(Comparator.comparingInt(
-                    (WorkspaceProject project) -> statusRank(project)).reversed()));
-            var index = 1;
-            for (var project : ordered) {
-                if (project.getSpec() == null || project.getMetadata() == null) continue;
-                appendProject(builder, index++, project,
-                    stats.get(project.getMetadata().getName()),
-                    notesByProject.get(project.getMetadata().getName()));
-            }
-        }
-
-        builder.append("\n三、本周期笔记\n");
-        var activeNotes = sourceNotes.stream()
-            .filter(note -> note.getSpec() != null)
-            .filter(note -> inPeriod(noteDate(note), start, end))
-            .toList();
-        if (activeNotes.isEmpty()) {
-            builder.append("（本周期没有更新笔记）\n");
-        } else {
-            builder.append("本周期更新 ").append(activeNotes.size()).append(" 篇：\n");
-            for (var note : activeNotes) {
-                var spec = note.getSpec();
-                var meta = new ArrayList<String>();
-                if (spec.getProject() != null) {
-                    meta.add(projectTitles.getOrDefault(spec.getProject(), "未分类"));
-                    if (spec.getModule() != null && !spec.getModule().isBlank()) {
-                        meta.add(spec.getModule());
-                    }
-                }
-                var extras = new ArrayList<String>();
-                if (spec.getTags() != null && !spec.getTags().isEmpty()) {
-                    extras.add("标签：" + String.join("、", spec.getTags()));
-                }
-                if (spec.getTodos() != null && !spec.getTodos().isEmpty()) {
-                    extras.add("关联待办 " + spec.getTodos().size() + " 条");
-                }
-                var date = noteDate(note);
-                if (date != null) extras.add("更新于 " + date);
-                builder.append("- 《").append(spec.getTitle()).append("》");
-                if (!meta.isEmpty()) {
-                    builder.append("（").append(String.join(" / ", meta)).append("）");
-                }
-                if (!extras.isEmpty()) {
-                    builder.append("｜").append(String.join("；", extras));
-                }
-                builder.append('\n');
-                var excerpt = NoteSummary.of(note).excerpt();
-                if (!excerpt.isBlank()) {
-                    builder.append("  摘要：").append(clip(excerpt, MAX_NOTE_EXCERPT)).append('\n');
-                }
-            }
-        }
-
-        builder.append("\n请严格按系统提示中的模板撰写报告正文，不要复述数据清单，也不要输出模板说明。");
+        builder.append("\n请严格按系统提示中的模板撰写报告正文，不要复述数据清单，也不要输出模板说明。"
+            + "关键交付与成果、下期计划按项目组织，使用数据中的项目名称。");
         return builder.toString();
     }
 
-    private static void appendTodoGroup(StringBuilder builder, String label,
-        List<WorkspaceTodo> todos, Map<String, String> projectTitles) {
-        builder.append(label).append(' ').append(todos.size()).append(" 条：");
-        if (todos.isEmpty()) {
-            builder.append("（无）\n");
-            return;
-        }
-        builder.append('\n');
-        for (var todo : todos) {
-            builder.append(todoLine(todo, projectTitles)).append('\n');
-        }
+    private static Map<String, List<WorkspaceTodo>> groupTodosByProject(
+        List<WorkspaceTodo> todos, Set<String> activeProjectIds) {
+        return todos.stream().collect(Collectors.groupingBy(todo -> {
+            var project = todo.getSpec() == null ? null : todo.getSpec().getProject();
+            return project == null || project.isBlank()
+                || !activeProjectIds.contains(project) ? "" : project;
+        }, Collectors.toList()));
     }
 
-    private static void appendProject(StringBuilder builder, int index,
-        WorkspaceProject project, ProjectStat stat, List<String> noteTitles) {
+    private static void appendProjectGroup(StringBuilder builder, int index,
+        WorkspaceProject project, LocalDate start, LocalDate end,
+        List<WorkspaceTodo> created,
+        List<WorkspaceTodo> completed, List<WorkspaceTodo> dismissed,
+        List<WorkspaceTodo> open, List<WorkspaceNote> notes,
+        List<WorkspaceNote> recentNotes, String progress,
+        Map<String, String> projectTitles) {
         var spec = project.getSpec();
         builder.append(index).append(". ").append(spec.getTitle())
             .append("｜").append(statusLabel(project))
-            .append("｜模块：").append(joinOr(spec.getModules(), "无"))
-            .append("｜标签：").append(joinOr(spec.getTags(), "无"));
+            .append("｜标签：").append(joinOr(spec.getModules(), "无"))
+            .append("｜标记：").append(joinOr(spec.getTags(), "无"));
+        if (progress != null && !progress.isBlank()) {
+            builder.append("｜待办完成率：").append(progress);
+        }
         if (spec.getLinks() != null && !spec.getLinks().isEmpty()) {
             var links = spec.getLinks();
-            var shown = String.join("、", links.subList(0, Math.min(MAX_PROJECT_LINKS, links.size())));
+            var shown = String.join("、",
+                links.subList(0, Math.min(MAX_PROJECT_LINKS, links.size())));
             builder.append("｜链接：").append(shown);
             if (links.size() > MAX_PROJECT_LINKS) {
                 builder.append(" 等 ").append(links.size()).append(" 个");
@@ -351,23 +431,74 @@ public class ReportService {
         if (spec.getNote() != null && !spec.getNote().isBlank()) {
             builder.append("｜说明：").append(clip(spec.getNote(), MAX_PROJECT_NOTE));
         }
-        builder.append('\n');
-        if (stat != null) {
-            builder.append("   待办：共 ").append(stat.total).append(" 条，未完成 ")
-                .append(stat.open).append(" 条；本周期新增 ").append(stat.created)
-                .append("、完成 ").append(stat.completed)
-                .append("、不用处理 ").append(stat.dismissed).append(" 条。");
+        var changes = statusChangesInPeriod(project, start, end);
+        if (!changes.isEmpty()) {
+            builder.append("｜本周期阶段变更：").append(String.join("、", changes));
         }
-        if (noteTitles != null && !noteTitles.isEmpty()) {
-            var shown = noteTitles.subList(0, Math.min(MAX_PROJECT_NOTES, noteTitles.size()));
-            builder.append("关联笔记：").append(String.join("、", shown));
-            if (noteTitles.size() > MAX_PROJECT_NOTES) {
-                builder.append(" 等 ").append(noteTitles.size()).append(" 篇");
+        builder.append('\n');
+        appendProjectPeriod(builder, created, completed, dismissed, open, notes,
+            recentNotes, projectTitles);
+    }
+
+    private static void appendProjectPeriod(StringBuilder builder,
+        List<WorkspaceTodo> created, List<WorkspaceTodo> completed,
+        List<WorkspaceTodo> dismissed, List<WorkspaceTodo> open,
+        List<WorkspaceNote> notes, List<WorkspaceNote> recentNotes,
+        Map<String, String> projectTitles) {
+        builder.append("   本周期：新增 ").append(created.size()).append(" 条、完成 ")
+            .append(completed.size()).append(" 条、不用处理 ").append(dismissed.size())
+            .append(" 条；当前未完成 ").append(open.size()).append(" 条。\n");
+        appendTodoList(builder, "新增", created, projectTitles, MAX_PROJECT_TODOS);
+        appendTodoList(builder, "完成", completed, projectTitles, MAX_PROJECT_TODOS);
+        appendTodoList(builder, "不用处理", dismissed, projectTitles, MAX_PROJECT_TODOS);
+        appendTodoList(builder, "当前未完成", open, projectTitles, MAX_OPEN_ITEMS);
+        appendNoteList(builder, "本周期文档", notes, MAX_NOTE_EXCERPT);
+        appendNoteList(builder, "近期文档（本周期外）", recentNotes,
+            MAX_RECENT_NOTE_EXCERPT);
+    }
+
+    private static void appendNoteList(StringBuilder builder, String label,
+        List<WorkspaceNote> notes, int maxExcerpt) {
+        if (notes == null || notes.isEmpty()) return;
+        builder.append("   ").append(label).append("：\n");
+        for (var note : notes) {
+            var spec = note.getSpec();
+            var extras = new ArrayList<String>();
+            if (spec.getModule() != null && !spec.getModule().isBlank()) {
+                extras.add(spec.getModule());
             }
-        } else {
-            builder.append("关联笔记：无");
+            if (spec.getTags() != null && !spec.getTags().isEmpty()) {
+                extras.add("标记：" + String.join("、", spec.getTags()));
+            }
+            if (spec.getTodos() != null && !spec.getTodos().isEmpty()) {
+                extras.add("关联待办 " + spec.getTodos().size() + " 条");
+            }
+            var date = noteDate(note);
+            if (date != null) extras.add("更新于 " + date);
+            builder.append("   - 《").append(spec.getTitle()).append("》");
+            if (!extras.isEmpty()) {
+                builder.append("（").append(String.join("；", extras)).append("）");
+            }
+            builder.append('\n');
+            var excerpt = NoteSummary.of(note).excerpt();
+            if (!excerpt.isBlank()) {
+                builder.append("     摘要：").append(clip(excerpt, maxExcerpt))
+                    .append('\n');
+            }
         }
-        builder.append('\n');
+    }
+
+    private static void appendTodoList(StringBuilder builder, String label,
+        List<WorkspaceTodo> todos, Map<String, String> projectTitles, int max) {
+        if (todos == null || todos.isEmpty()) return;
+        builder.append("   ").append(label).append("（").append(todos.size()).append("）：\n");
+        var shown = todos.subList(0, Math.min(max, todos.size()));
+        for (var todo : shown) {
+            builder.append("     ").append(todoLine(todo, projectTitles)).append('\n');
+        }
+        if (todos.size() > max) {
+            builder.append("     - 其余 ").append(todos.size() - max).append(" 条已省略\n");
+        }
     }
 
     private static String todoLine(WorkspaceTodo todo, Map<String, String> projectTitles) {
@@ -400,13 +531,6 @@ public class ReportService {
         return line.toString();
     }
 
-    private static Set<String> namesOf(List<WorkspaceTodo> todos) {
-        return todos.stream()
-            .filter(todo -> todo.getMetadata() != null)
-            .map(todo -> todo.getMetadata().getName())
-            .collect(Collectors.toSet());
-    }
-
     private static int statusRank(WorkspaceProject project) {
         if (project.getSpec() == null) {
             return 1;
@@ -419,17 +543,38 @@ public class ReportService {
             case "NOT_STARTED" -> 0;
             case "TEST" -> 2;
             case "RELEASED" -> 3;
-            case "ACCEPTED" -> 4;
+            case "MAINTENANCE" -> 4;
+            case "ACCEPTED", "ARCHIVED" -> 5;
             default -> 1;
         };
     }
 
+    private static List<String> statusChangesInPeriod(WorkspaceProject project,
+        LocalDate start, LocalDate end) {
+        var spec = project.getSpec();
+        if (spec == null || spec.getStatusHistory() == null) return List.of();
+        var changes = new ArrayList<String>();
+        for (var change : spec.getStatusHistory()) {
+            if (change == null) continue;
+            var date = dateOf(change.getStartedAt());
+            if (inPeriod(date, start, end)) {
+                changes.add(date + " " + statusLabel(change.getStatus()));
+            }
+        }
+        return changes;
+    }
+
     private static String statusLabel(WorkspaceProject project) {
-        return switch (ProjectView.statusOf(project)) {
+        return statusLabel(ProjectView.statusOf(project));
+    }
+
+    private static String statusLabel(String status) {
+        return switch (status) {
             case "NOT_STARTED" -> "未开始";
             case "TEST" -> "测试中";
             case "RELEASED" -> "已上线";
-            case "ACCEPTED" -> "已验收";
+            case "MAINTENANCE" -> "维护中";
+            case "ACCEPTED", "ARCHIVED" -> "已归档";
             default -> "开发中";
         };
     }
@@ -478,6 +623,15 @@ public class ReportService {
         }
     }
 
+    private static LocalDate parseDueDate(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return LocalDate.parse(value.trim());
+        } catch (DateTimeParseException error) {
+            return null;
+        }
+    }
+
     private static String compose(String raw) {
         var body = raw == null ? "" : raw.trim();
         if (body.startsWith("```")) {
@@ -496,13 +650,5 @@ public class ReportService {
                 "AI 返回内容为空，请重试");
         }
         return body + "\n";
-    }
-
-    private static final class ProjectStat {
-        private int total;
-        private int open;
-        private int created;
-        private int completed;
-        private int dismissed;
     }
 }

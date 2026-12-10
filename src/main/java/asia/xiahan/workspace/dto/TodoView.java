@@ -35,7 +35,7 @@ public record TodoView(
             spec.getPriority(),
             spec.getProject(),
             spec.getModule(),
-            spec.getProjectStatus(),
+            normalizeProjectStatus(spec.getProjectStatus()),
             spec.getReporter(),
             spec.getDueDate(),
             spec.isCompleted(),
@@ -51,5 +51,9 @@ public record TodoView(
 
     private static String sourceOf(String source) {
         return "AGENT".equalsIgnoreCase(source) ? "AGENT" : "USER";
+    }
+
+    private static String normalizeProjectStatus(String status) {
+        return "ACCEPTED".equals(status) ? "ARCHIVED" : status;
     }
 }
