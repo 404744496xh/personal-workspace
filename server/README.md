@@ -2,7 +2,7 @@
 
 把待办、项目、文档、快捷命令和 Skill 收进一个页面，数据按用户隔离。功能与 Halo 插件版一致，区别是不再依赖 Halo，可以独立部署。
 
-**状态**：开发中。线上仍是 Halo 插件（`../plugin/src`），独立服务尚未接管流量；项目与待办模块已可用，其余模块待补。
+**状态**：功能完整，本地已验证。线上仍是 Halo 插件（`../plugin/src`），独立服务尚未接管流量。
 
 功能清单见仓库根目录 [README.md](../README.md)，两边保持同一套行为。
 
@@ -40,7 +40,14 @@ uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 ```
 
-打开 `http://127.0.0.1:8000/docs` 查看接口。
+打开 `http://127.0.0.1:8765/workspace` 进入工作台，`/docs` 查看接口。
+
+本机用 SQLite 快速跑：
+
+```bash
+DATABASE_URL=sqlite+aiosqlite:///./dev.db WORKSPACE_TOKEN=dev-token AUTO_REPORT_ENABLED=false uv run alembic upgrade head
+DATABASE_URL=sqlite+aiosqlite:///./dev.db WORKSPACE_TOKEN=dev-token AUTO_REPORT_ENABLED=false uv run uvicorn app.main:app --port 8765
+```
 
 ## 配置
 
@@ -54,24 +61,30 @@ uv run uvicorn app.main:app --reload
 | `AI_BASE_URL` | OpenAI 兼容地址，例如 `https://api.siliconflow.cn/v1` |
 | `AI_MODEL` | 对话模型名 |
 | `AI_API_KEY` | 接口密钥 |
-| `EMBEDDING_MODEL` | 默认 `BAAI/bge-m3`，输出 1024 维 |
-| `RERANK_MODEL` | 可选，默认 `BAAI/bge-reranker-v2-m3` |
+| `WORKSPACE_DATA_DIR` | 图片、技能包、备份的落盘目录，默认 `./data` |
+| `PUBLIC_BASE_URL` | 对外根地址，用于拼附件 URL；留空用相对路径 |
+| `AI_TIMEOUT_SECONDS` | AI 请求超时，默认 80 秒 |
+| `AUTO_REPORT_ENABLED` | 是否启动自动报告调度，默认开启 |
+| `HALO_BASE_URL` | 博客地址，配置后代理文章接口（导入/关联文章仍依赖 Halo） |
+| `HALO_TOKEN` | Halo 管理员令牌，只保存在服务端 |
 
 密钥只放环境变量，不提交到仓库。
 
 ## 实现进度
 
-已实现：
+已实现（前端可以直接指向本服务，页面与插件版一致）：
 
-- 项目：列表、创建、更新、删除、标签重命名、状态时间线（`/projects`）
-- 待办：分页、关键词 / 状态 / 优先级筛选、完成与忽略互斥、项目状态冻结、重复任务（`/todos`）
-- 单用户令牌鉴权、`/healthz`、Alembic 迁移
+- 项目、待办、文档、快捷命令、Skill、项目 Agent：完整 CRUD 与筛选
+- 搜索、变更同步、备份导入导出、图片上传、AI 报告、AI 导入、文档摘要、AI 润色
+- 设置（快捷键 / AI / 报告模板 / 自动报告）、文档模板
+- 单用户令牌鉴权（Bearer 或登录 Cookie）、`/workspace` 页面与静态资源、Halo 文章代理
 
-未实现（接口尚不存在，前端和 MCP 暂不能整体切换）：
+说明与限制：
 
-- 文档、快捷命令、Skill、项目 Agent
-- 搜索（`/search`）、AI 报告（`/report`）、备份导入导出（`/backup`）
-- 变更同步（`/changes`）、附件上传（`/images`）
+- 文章导入 / 关联仍走 Halo：需要配置 `HALO_BASE_URL` 和 `HALO_TOKEN`，未配置时该功能报"不可用"，其余功能不受影响
+- AI 功能需要在页面设置里填 Base URL、模型、API Key；未配置时返回 503，不影响 CRUD
+- 生产必须用 PostgreSQL；测试用内存 SQLite，两边差异已在测试里覆盖主要路径
+- 自动报告用 APScheduler，多 worker 会重复执行，部署固定 `--workers 1`
 
 ## 部署
 

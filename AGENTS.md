@@ -5,7 +5,7 @@
 | 路径 | 内容 | 状态 |
 |---|---|---|
 | `plugin/` | Halo 插件：Java 21 + WebFlux，前端 Vue 3 + Vite，MCP 用 TypeScript | 线上在用 |
-| `server/` | 独立 Python 服务（FastAPI）：项目、待办已实现，其余模块待补 | 开发中 |
+| `server/` | 独立 Python 服务（FastAPI）：功能完整，本地已验证 | 待接管线上 |
 | `docs/` | README 截图资源 | |
 | `README.md` | 插件功能与发布说明 | |
 
@@ -26,14 +26,24 @@ JAVA_HOME="D:/devtool/PyCharm 2025.1/jbr" ./gradlew build --offline
 - 前端构建由 Gradle 的 `buildFrontend` 任务驱动，不要单独跑 `ui` 构建冒充完整产物
 - MCP 在 `plugin/mcp/`，独立用 npm 构建，不参与 Gradle
 
-独立服务（Python）：
+独立服务（Python，在 `server/` 下执行）：
 
 ```bash
-cd server
 uv sync
-uv run uvicorn app.main:app --reload
-uv run pytest
+uv run alembic upgrade head          # 迁移；alembic.ini 必须保持纯 ASCII，否则中文 Windows 按 GBK 读取报错
+uv run uvicorn app.main:app --reload  # 默认 8000 端口
+uv run pytest                         # 45 个接口测试，跑在内存 SQLite 上
+uv run ruff check .
 ```
+
+本机快速预览（SQLite + 固定令牌）：
+
+```bash
+DATABASE_URL=sqlite+aiosqlite:///./dev.db WORKSPACE_TOKEN=dev-token \
+  AUTO_REPORT_ENABLED=false uv run uvicorn app.main:app --port 8765
+```
+
+打开 `http://127.0.0.1:8765/workspace`，用 `dev-token` 登录。
 
 ## 跨项目硬约束
 
