@@ -5,7 +5,7 @@
 | 路径 | 内容 | 状态 |
 |---|---|---|
 | `plugin/` | Halo 插件：Java 21 + WebFlux，前端 Vue 3 + Vite，MCP 用 TypeScript | 线上在用 |
-| `server/` | 独立 Python 服务（FastAPI），最终脱离 Halo | 规划 / 开发中 |
+| `server/` | 独立 Python 服务（FastAPI）：项目、待办已实现，其余模块待补 | 开发中 |
 | `docs/` | README 截图资源 | |
 | `README.md` | 插件功能与发布说明 | |
 

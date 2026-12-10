@@ -2,7 +2,7 @@
 
 把待办、项目、文档、快捷命令和 Skill 收进一个页面，数据按用户隔离。功能与 Halo 插件版一致，区别是不再依赖 Halo，可以独立部署。
 
-**状态**：规划 / 开发中。线上仍是 Halo 插件（`../plugin/src`），独立服务尚未接管流量。
+**状态**：开发中。线上仍是 Halo 插件（`../plugin/src`），独立服务尚未接管流量；项目与待办模块已可用，其余模块待补。
 
 功能清单见仓库根目录 [README.md](../README.md)，两边保持同一套行为。
 
@@ -49,6 +49,8 @@ uv run uvicorn app.main:app --reload
 | 变量 | 说明 |
 |---|---|
 | `DATABASE_URL` | `postgresql+asyncpg://user:pass@host:5432/workbench` |
+| `WORKSPACE_TOKEN` | 单用户令牌，请求头 `Authorization: Bearer <token>`；留空仅限本机开发 |
+| `WORKSPACE_OWNER` | 数据归属用户名，写入每条记录的 owner |
 | `AI_BASE_URL` | OpenAI 兼容地址，例如 `https://api.siliconflow.cn/v1` |
 | `AI_MODEL` | 对话模型名 |
 | `AI_API_KEY` | 接口密钥 |
@@ -56,6 +58,20 @@ uv run uvicorn app.main:app --reload
 | `RERANK_MODEL` | 可选，默认 `BAAI/bge-reranker-v2-m3` |
 
 密钥只放环境变量，不提交到仓库。
+
+## 实现进度
+
+已实现：
+
+- 项目：列表、创建、更新、删除、标签重命名、状态时间线（`/projects`）
+- 待办：分页、关键词 / 状态 / 优先级筛选、完成与忽略互斥、项目状态冻结、重复任务（`/todos`）
+- 单用户令牌鉴权、`/healthz`、Alembic 迁移
+
+未实现（接口尚不存在，前端和 MCP 暂不能整体切换）：
+
+- 文档、快捷命令、Skill、项目 Agent
+- 搜索（`/search`）、AI 报告（`/report`）、备份导入导出（`/backup`）
+- 变更同步（`/changes`）、附件上传（`/images`）
 
 ## 部署
 
