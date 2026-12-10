@@ -1,0 +1,58 @@
+"""模型到响应模型的转换。字段顺序和命名与插件保持一致。"""
+
+from app.db import isoformat
+from app.models.project import Project
+from app.models.todo import Todo
+from app.schemas.project import ProjectView, StatusChangeView
+from app.schemas.todo import TodoView
+from app.services.projects import normalize_source
+from app.services.status import normalize_status, status_of
+
+
+def project_view(project: Project) -> ProjectView:
+    history = [
+        StatusChangeView(
+            status=normalize_status(item.get("status")),
+            started_at=item.get("startedAt"),
+        )
+        for item in (project.status_history or [])
+        if isinstance(item, dict) and item.get("status")
+    ]
+    if not history:
+        history = [
+            StatusChangeView(status=status_of(project), started_at=isoformat(project.created_at))
+        ]
+    return ProjectView(
+        name=project.name,
+        title=project.title,
+        modules=list(project.modules or []),
+        status=status_of(project),
+        note=project.note,
+        links=list(project.links or []),
+        tags=list(project.tags or []),
+        status_history=history,
+        source=normalize_source(project.source),
+        report_excluded=bool(project.report_excluded),
+    )
+
+
+def todo_view(todo: Todo) -> TodoView:
+    return TodoView(
+        name=todo.name,
+        title=todo.title,
+        detail=todo.detail or "",
+        priority=todo.priority,
+        project=todo.project,
+        module=todo.module,
+        project_status=normalize_status(todo.project_status) if todo.project_status else None,
+        reporter=todo.reporter,
+        due_date=todo.due_date,
+        completed=bool(todo.completed),
+        completed_at=isoformat(todo.completed_at),
+        dismissed=bool(todo.dismissed),
+        dismissed_at=isoformat(todo.dismissed_at),
+        pinned=bool(todo.pinned),
+        recurrence=todo.recurrence or "NONE",
+        created_at=isoformat(todo.created_at),
+        source=normalize_source(todo.source),
+    )
