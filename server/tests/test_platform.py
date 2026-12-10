@@ -1,0 +1,328 @@
+import io
+import json
+import zipfile
+
+from sqlalchemy import select
+
+from app.models import Note, Project, QuickCommand, Skill, Todo
+from app.services.changes import append_change
+from tests.helpers import PREFIX, note_payload, project_payload
+
+# ---------------------------------------------------------------- test_settings.py
+PAGE_API = "/workspace/api"
+
+
+async def test_settings_defaults(client):
+    response = await client.get(f"{PAGE_API}/settings")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["collapseShortcut"] == "z+d+v"
+    assert body["searchShortcut"] == "s+s"
+    assert body["autoWeeklyDay"] == 5
+    assert body["autoWeeklyTime"] == "18:00"
+    assert body["weekTemplate"].startswith("## 一、本周工作总结")
+
+
+async def test_settings_save_normalizes(client):
+    payload = {
+        "collapseShortcut": "a+b",
+        "quickTodoShortcut": "",
+        "searchShortcut": "ctrl+k",
+        "aiBaseUrl": " https://api.example.com/v1 ",
+        "aiModel": "model",
+        "aiApiKey": "key",
+        "reportOwnerName": "张三",
+        "reportGroupName": "",
+        "reportRequirements": "",
+        "weekTemplate": "",
+        "monthTemplate": "",
+        "yearTemplate": "",
+        "autoWeeklyEnabled": True,
+        "autoWeeklyDay": 9,
+        "autoWeeklyTime": "25:00",
+        "autoMonthlyEnabled": False,
+        "autoMonthlyDay": 0,
+        "autoMonthlyTime": "09:30",
+        "autoYearlyEnabled": False,
+        "autoYearlyMonth": 12,
+        "autoYearlyDay": 31,
+        "autoYearlyTime": "18:00",
+    }
+    saved = await client.put(f"{PAGE_API}/settings", json=payload)
+    assert saved.status_code == 200
+    body = saved.json()
+    assert body["collapseShortcut"] == "a+b"
+    assert body["quickTodoShortcut"] == "n+t"
+    assert body["aiBaseUrl"] == "https://api.example.com/v1"
+    assert body["autoWeeklyDay"] == 5
+    assert body["autoWeeklyTime"] == "18:00"
+    assert body["weekTemplate"].startswith("## 一、本周工作总结")
+
+    reloaded = await client.get(f"{PAGE_API}/settings")
+    assert reloaded.json()["reportOwnerName"] == "张三"
+
+
+async def test_settings_too_long(client):
+    response = await client.put(
+        f"{PAGE_API}/settings", json={"aiBaseUrl": "x" * 501}
+    )
+    assert response.status_code == 400
+    assert "设置项过长" in response.json()["error"]["message"]
+
+
+async def test_report_defaults(client):
+    response = await client.get(f"{PAGE_API}/report-defaults")
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"requirements", "weekTemplate", "monthTemplate", "yearTemplate"}
+
+
+async def test_note_templates_roundtrip(client):
+    empty = await client.get(f"{PAGE_API}/note-templates")
+    assert empty.json() == {"templates": None}
+
+    saved = await client.put(
+        f"{PAGE_API}/note-templates",
+        json={"templates": [{"name": "周会", "content": "## 议题"}]},
+    )
+    assert saved.status_code == 200
+    assert saved.json()["templates"] == [{"name": "周会", "content": "## 议题"}]
+
+    duplicated = await client.put(
+        f"{PAGE_API}/note-templates",
+        json={
+            "templates": [
+                {"name": "周会", "content": "a"},
+                {"name": "周会", "content": "b"},
+            ]
+        },
+    )
+    assert duplicated.status_code == 400
+    assert "不能重复" in duplicated.json()["error"]["message"]
+
+# ---------------------------------------------------------------- test_backup.py
+async def test_backup_roundtrip(client):
+    project = (
+        await client.post(f"{PREFIX}/projects", json=project_payload())
+    ).json()
+    await client.post(
+        f"{PREFIX}/todos",
+        json={"title": "任务", "priority": "LOW", "project": project["name"]},
+    )
+    await client.post(f"{PREFIX}/notes", json=note_payload(project=project["name"]))
+
+    export = await client.get(f"{PREFIX}/backup")
+    assert export.status_code == 200
+    assert export.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(export.content)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["format"] == "personal-workspace-backup"
+        assert manifest["version"] == "2"
+        assert manifest["counts"]["projects"] == 1
+        assert manifest["counts"]["todos"] == 1
+        lines = archive.read("data.ndjson").decode().strip().splitlines()
+    assert len(lines) == 4  # 项目、待办、文档、设置
+
+    imported = await client.post(
+        f"{PREFIX}/backup",
+        params={"replace": "true"},
+        files={"file": ("backup.zip", export.content, "application/zip")},
+    )
+    assert imported.status_code == 200
+    assert imported.json() == {
+        "todos": 1,
+        "projects": 1,
+        "commands": 0,
+        "notes": 1,
+        "skills": 0,
+        "projectAgents": 0,
+    }
+
+    # replace 后数据没有被复制成两份
+    projects = (await client.get(f"{PREFIX}/projects")).json()
+    assert len(projects) == 1
+    todos = (await client.get(f"{PREFIX}/todos")).json()["items"]
+    assert len(todos) == 1
+    # 项目名被重映射，待办仍指向新项目
+    assert todos[0]["project"] == projects[0]["name"]
+
+
+async def test_backup_rejects_unknown_zip(client):
+    response = await client.post(
+        f"{PREFIX}/backup",
+        files={"file": ("bad.zip", b"not a zip", "application/zip")},
+    )
+    assert response.status_code == 400
+
+
+async def test_image_upload(client):
+    payload = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    response = await client.post(
+        f"{PREFIX}/images",
+        files={"file": ("dot.png", payload, "image/png")},
+    )
+    assert response.status_code == 200
+    url = response.json()["url"]
+    assert url.startswith("/uploads/")
+    served = await client.get(url)
+    assert served.status_code == 200
+    assert served.content == payload
+
+
+async def test_image_rejects_non_image(client):
+    response = await client.post(
+        f"{PREFIX}/images",
+        files={"file": ("a.txt", b"text", "text/plain")},
+    )
+    assert response.status_code == 400
+
+# ---------------------------------------------------------------- test_isolation.py
+"""跨用户隔离测试。
+
+当前服务是单用户令牌，身份固定；这里直接往库里写另一个 owner 的数据，
+验证所有读写路径都按 owner 过滤，不会串数据。
+"""
+
+
+OTHER = "other-user"
+
+
+async def seed_other_user(app):
+    async with app.state.db.sessionmaker() as session:
+        project = Project(
+            name="other-project",
+            owner=OTHER,
+            title="别人的项目",
+            modules=[],
+            status="DEV",
+            status_history=[{"status": "DEV", "startedAt": "2026-12-01T00:00:00Z"}],
+            links=[],
+            tags=[],
+        )
+        session.add(project)
+        session.add(
+            Todo(
+                name="other-todo",
+                owner=OTHER,
+                title="别人的待办",
+                detail="",
+                priority="HIGH",
+                project="other-project",
+            )
+        )
+        session.add(
+            Note(
+                name="other-note",
+                owner=OTHER,
+                title="别人的文档",
+                content="secret",
+                tags=[],
+                todos=[],
+            )
+        )
+        session.add(
+            QuickCommand(
+                name="other-command",
+                owner=OTHER,
+                title="别人的命令",
+                command="echo secret",
+                tags=[],
+            )
+        )
+        session.add(
+            Skill(
+                name="other-skill",
+                owner=OTHER,
+                title="别人的技能",
+                slug="other-skill",
+                content="# secret",
+                projects=[],
+                tags=[],
+                files=[],
+            )
+        )
+        await session.commit()
+        await append_change(session, OTHER, "todo", "other-todo", payload={"title": "x"})
+
+
+async def test_lists_only_show_own_data(app, client):
+    await seed_other_user(app)
+
+    assert (await client.get(f"{PREFIX}/projects")).json() == []
+    assert (await client.get(f"{PREFIX}/todos")).json()["items"] == []
+    assert (await client.get(f"{PREFIX}/notes")).json() == []
+    assert (await client.get(f"{PREFIX}/commands")).json() == []
+    assert (await client.get(f"{PREFIX}/skills")).json() == []
+    assert (await client.get(f"{PREFIX}/changes")).json()["changes"] == []
+    assert (await client.get(f"{PREFIX}/search", params={"q": "别人"})).json()["hits"] == []
+
+    # 自己的数据不受影响
+    await client.post(f"{PREFIX}/projects", json=project_payload())
+    assert len((await client.get(f"{PREFIX}/projects")).json()) == 1
+
+
+async def test_cannot_read_or_mutate_other_users_records(client):
+    for kind, name in (
+        ("todos", "other-todo"),
+        ("notes", "other-note"),
+        ("commands", "other-command"),
+        ("skills", "other-skill"),
+    ):
+        assert (await client.get(f"{PREFIX}/{kind}/{name}")).status_code == 404, kind
+
+    # 项目没有单条 GET，用更新和删除验证归属校验
+    assert (
+        await client.put(
+            f"{PREFIX}/projects/other-project", json=project_payload()
+        )
+    ).status_code == 404
+    assert (
+        await client.delete(
+            f"{PREFIX}/projects/other-project", params={"confirm": "true"}
+        )
+    ).status_code == 404
+
+    payload = {"title": "篡改", "priority": "LOW"}
+    assert (
+        await client.put(f"{PREFIX}/todos/other-todo", json=payload)
+    ).status_code == 404
+    assert (
+        await client.delete(f"{PREFIX}/todos/other-todo", params={"confirm": "true"})
+    ).status_code == 404
+    assert (
+        await client.get(f"{PREFIX}/projects/other-project/agents")
+    ).status_code == 404
+
+
+async def test_backup_excludes_other_users(app, client):
+    await seed_other_user(app)
+
+    export = await client.get(f"{PREFIX}/backup")
+    assert export.status_code == 200
+
+    with zipfile.ZipFile(io.BytesIO(export.content)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        text = archive.read("data.ndjson").decode()
+    for key in ("projects", "todos", "notes", "commands", "skills"):
+        assert manifest["counts"][key] == 0, key
+    assert "other-project" not in text
+    assert "other-todo" not in text
+
+
+async def test_replace_import_does_not_touch_other_users(app, client):
+    await seed_other_user(app)
+    # 生成一个只含自己数据的备份包
+    export = await client.get(f"{PREFIX}/backup")
+    await client.post(f"{PREFIX}/projects", json=project_payload())
+    await client.post(
+        f"{PREFIX}/backup",
+        params={"replace": "true"},
+        files={"file": ("backup.zip", export.content, "application/zip")},
+    )
+
+    async with app.state.db.sessionmaker() as session:
+
+        remaining = (
+            await session.scalars(select(Project).where(Project.owner == OTHER))
+        ).all()
+    assert len(remaining) == 1
