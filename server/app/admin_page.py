@@ -15,20 +15,20 @@ router = APIRouter()
 _CSS = """
 :root {
   color-scheme: light dark;
-  --bg: #faf9f7; --card: #ffffff; --card-2: #f7f6f3;
-  --border: #e7e5e4; --text: #1c1917; --muted: #78716c; --soft: #a8a29e;
-  --accent: #ea580c; --accent-weak: rgb(234 88 12 / 0.10);
-  --ok: #16a34a; --warn: #d97706; --err: #dc2626; --info: #0f766e;
-  --code: #f5f5f4; --shadow: 0 1px 2px rgb(28 25 23 / 0.06);
-  --overlay: rgb(28 25 23 / 0.45);
+  --bg: #f5f7f8; --card: #ffffff; --card-2: #f1f4f6;
+  --border: #e2e8f0; --text: #0f172a; --muted: #64748b; --soft: #94a3b8;
+  --accent: #0f766e; --accent-weak: rgb(15 118 110 / 0.10);
+  --ok: #16a34a; --warn: #d97706; --err: #dc2626; --info: #0d9488;
+  --code: #f1f5f9; --shadow: 0 1px 2px rgb(15 23 42 / 0.06);
+  --overlay: rgb(15 23 42 / 0.45);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0c0a09; --card: #171412; --card-2: #1c1917;
-    --border: #292524; --text: #fafaf9; --muted: #a8a29e; --soft: #78716c;
-    --accent: #fb923c; --accent-weak: rgb(251 146 60 / 0.16);
-    --ok: #4ade80; --warn: #fbbf24; --err: #f87171; --info: #2dd4bf;
-    --code: #0f0e0d; --shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+    --bg: #0a0f10; --card: #11171a; --card-2: #161e21;
+    --border: #243034; --text: #f1f5f9; --muted: #94a3b8; --soft: #64748b;
+    --accent: #2dd4bf; --accent-weak: rgb(45 212 191 / 0.16);
+    --ok: #4ade80; --warn: #fbbf24; --err: #f87171; --info: #5eead4;
+    --code: #0d1214; --shadow: 0 1px 2px rgb(0 0 0 / 0.5);
     --overlay: rgb(0 0 0 / 0.6);
   }
 }
@@ -55,8 +55,8 @@ a { color: inherit; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 6px 8px 18px; }
 .brand .mark {
   width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
-  background: linear-gradient(140deg, #f97316, #ea580c);
-  box-shadow: 0 8px 18px -8px rgb(234 88 12 / 0.55);
+  background: linear-gradient(140deg, #0d9488, #0f766e);
+  box-shadow: 0 8px 18px -8px rgb(13 148 136 / 0.55);
 }
 .brand .mark svg { width: 18px; height: 18px; fill: #fff; }
 .brand b { display: block; font-size: 14px; letter-spacing: 0.01em; }
@@ -80,7 +80,7 @@ a { color: inherit; }
 .sidebar .who { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 12px; color: var(--muted); }
 .avatar {
   width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
-  background: linear-gradient(140deg, #f97316, #ea580c); color: #fff;
+  background: linear-gradient(140deg, #0d9488, #0f766e); color: #fff;
   font-size: 11px; font-weight: 700; flex: none;
 }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -159,7 +159,7 @@ td.nowrap, th.nowrap { white-space: nowrap; }
 .method.GET { color: var(--info); background: color-mix(in srgb, var(--info) 12%, transparent); }
 .method.POST { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .method.PUT { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
-.method.PATCH { color: var(--info); background: color-mix(in srgb, var(--info) 12%, transparent); }
+.method.PATCH { color: var(--muted); background: color-mix(in srgb, var(--muted) 13%, transparent); }
 .method.DELETE { color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent); }
 
 /* 控件 */
