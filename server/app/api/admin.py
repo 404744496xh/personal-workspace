@@ -66,6 +66,7 @@ class CallResult(ApiModel):
     duration_ms: int
     content_type: str
     body: str
+    headers: dict[str, str] = {}
 
 
 async def require_admin(
@@ -156,18 +157,52 @@ async def reset_password(
     return None
 
 
+@router.get("/stats")
+async def stats(
+    _: Identity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    from sqlalchemy import func
+
+    total = await session.scalar(select(func.count()).select_from(User)) or 0
+    disabled = (
+        await session.scalar(
+            select(func.count()).select_from(User).where(User.disabled.is_(True))
+        )
+        or 0
+    )
+    admins = (
+        await session.scalar(
+            select(func.count()).select_from(User).where(User.role == "admin")
+        )
+        or 0
+    )
+    logs = audit.stats()
+    return {
+        "users": {"total": total, "disabled": disabled, "admins": admins},
+        "requests": logs,
+    }
+
+
 @router.get("/logs")
 async def list_logs(
     limit: int = 200,
     user: str = "",
     path: str = "",
     status: str = "",
+    method: str = "",
+    minutes: int = 0,
     _: Identity = Depends(require_admin),
 ) -> dict:
     return {
         "stats": audit.stats(),
         "items": audit.list_entries(
-            limit=min(max(limit, 1), 500), username=user, path=path, status=status
+            limit=min(max(limit, 1), 500),
+            username=user,
+            path=path,
+            status=status,
+            method=method,
+            minutes=minutes,
         ),
     }
 
@@ -210,9 +245,16 @@ async def call_api(
             body = json.dumps(response.json(), ensure_ascii=False, indent=2)
         except ValueError:
             pass
+    if len(body) > 100_000:
+        body = body[:100_000] + chr(10) + "…（响应过大，已截断）"
     return CallResult(
         status=response.status_code,
         duration_ms=duration,
         content_type=content_type,
         body=body,
+        headers={
+            key: value
+            for key, value in response.headers.items()
+            if key.lower() in {"content-type", "cache-control", "content-length"}
+        },
     )

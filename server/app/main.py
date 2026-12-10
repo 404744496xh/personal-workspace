@@ -69,6 +69,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 duration_ms=audit.elapsed_ms(started),
                 username=getattr(request.state, "username", "-") or "-",
                 ip=request.client.host if request.client else "-",
+                user_agent=request.headers.get("user-agent", ""),
             )
 
     # 直接托管插件的 Vite 构建产物，前端不需要改 base 路径

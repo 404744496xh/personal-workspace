@@ -14,6 +14,7 @@ LOG_PREFIXES = ("/apis/", "/workspace/api", "/admin/api")
 
 @dataclass
 class LogEntry:
+    ts: float
     time: str
     method: str
     path: str
@@ -22,6 +23,7 @@ class LogEntry:
     username: str
     ip: str
     query: str = ""
+    user_agent: str = ""
 
 
 _entries: deque[LogEntry] = deque(maxlen=KEEP)
@@ -40,9 +42,11 @@ def record(
     duration_ms: int,
     username: str,
     ip: str,
+    user_agent: str = "",
 ) -> None:
     _entries.append(
         LogEntry(
+            ts=time.time(),
             time=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
             method=method,
             path=path,
@@ -51,6 +55,7 @@ def record(
             username=username,
             ip=ip,
             query=query,
+            user_agent=user_agent[:200],
         )
     )
 
@@ -61,14 +66,21 @@ def list_entries(
     username: str = "",
     path: str = "",
     status: str = "",
+    method: str = "",
+    minutes: int = 0,
 ) -> list[dict]:
     items = list(_entries)[::-1]
+    if minutes:
+        cutoff = time.time() - minutes * 60
+        items = [item for item in items if item.ts >= cutoff]
     if username:
         items = [item for item in items if username in item.username]
     if path:
         items = [item for item in items if path in item.path]
     if status:
         items = [item for item in items if str(item.status).startswith(status)]
+    if method:
+        items = [item for item in items if item.method == method.upper()]
     return [asdict(item) for item in items[:limit]]
 
 

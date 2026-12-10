@@ -181,12 +181,14 @@ GET /changes?since=0&limit=200
 | POST | `/admin/api/users` | `{username,password,displayName?,role?}` 创建 |
 | PATCH | `/admin/api/users/{id}` | 改显示名称、角色、停用；不能停用或降级自己 |
 | POST | `/admin/api/users/{id}/reset-password` | `{password}`，同时吊销该用户会话 |
-| GET | `/admin/api/logs?limit=&user=&path=&status=` | 最近调用记录与统计 |
+| GET | `/admin/api/stats` | 用户数/管理员数/停用数 + 请求量、错误数、平均耗时 |
+| GET | `/admin/api/logs?limit=&user=&path=&status=&method=&minutes=` | 最近调用记录与统计 |
 | POST | `/admin/api/call` | `{method,path,body?}`，以当前管理员身份执行自身接口 |
 
 `/admin/api/call` 只允许 `/apis/api.workspace.halo.run/v1alpha1/` 和 `/workspace/api/` 前缀，防止被当成任意 HTTP 代理。
 
 页面：`GET /admin`，非管理员 403，未登录跳登录页。
+页面布局：左侧栏（用户 / 日志 / 调试）+ 顶栏 + 统计卡片；用户操作走行尾菜单与弹窗，日志点击行打开右侧详情抽屉。
 
 ## 文章代理
 
