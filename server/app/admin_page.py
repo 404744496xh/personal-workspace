@@ -15,23 +15,25 @@ router = APIRouter()
 _CSS = """
 :root {
   color-scheme: light;
-  --bg: light-dark(#f5f7f8, #0a0f10);
-  --card: light-dark(#ffffff, #11171a);
-  --card-2: light-dark(#f1f4f6, #161e21);
-  --border: light-dark(#e2e8f0, #243034);
-  --text: light-dark(#0f172a, #f1f5f9);
-  --muted: light-dark(#64748b, #94a3b8);
-  --soft: light-dark(#94a3b8, #64748b);
-  --accent: light-dark(#0f766e, #2dd4bf);
-  --accent-weak: light-dark(rgb(15 118 110 / 0.10), rgb(45 212 191 / 0.16));
+  --bg: light-dark(#fafafa, #0a0a0a);
+  --card: light-dark(#ffffff, #111111);
+  --card-2: light-dark(#f4f4f5, #171717);
+  --border: light-dark(#e4e4e7, #262626);
+  --border-strong: light-dark(#d4d4d8, #3f3f3f);
+  --text: light-dark(#18181b, #ededed);
+  --muted: light-dark(#52525b, #a1a1a1);
+  --soft: light-dark(#a1a1aa, #6b6b6b);
+  --selected: light-dark(#f0f0f1, #1f1f1f);
+  --btn: light-dark(#18181b, #ededed);
+  --btn-fg: light-dark(#ffffff, #0a0a0a);
+  --ring: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.10));
   --ok: light-dark(#16a34a, #4ade80);
   --warn: light-dark(#d97706, #fbbf24);
   --err: light-dark(#dc2626, #f87171);
-  --info: light-dark(#0d9488, #5eead4);
-  --code: light-dark(#f1f5f9, #0d1214);
-  --shadow-color: light-dark(rgb(15 23 42 / 0.06), rgb(0 0 0 / 0.5));
+  --code: light-dark(#f4f4f5, #0f0f0f);
+  --shadow-color: light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.5));
   --shadow: 0 1px 2px var(--shadow-color);
-  --overlay: light-dark(rgb(15 23 42 / 0.45), rgb(0 0 0 / 0.6));
+  --overlay: light-dark(rgb(0 0 0 / 0.35), rgb(0 0 0 / 0.6));
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
@@ -61,10 +63,9 @@ a { color: inherit; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 6px 8px 18px; }
 .brand .mark {
   width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
-  background: linear-gradient(140deg, #0d9488, #0f766e);
-  box-shadow: 0 8px 18px -8px rgb(13 148 136 / 0.55);
+  background: var(--text);
 }
-.brand .mark svg { width: 18px; height: 18px; fill: #fff; }
+.brand .mark svg { width: 18px; height: 18px; fill: var(--bg); }
 .brand b { display: block; font-size: 14px; letter-spacing: 0.01em; }
 .brand span { display: block; font-size: 10px; letter-spacing: 0.16em; color: var(--soft); text-transform: uppercase; }
 .nav { display: flex; flex-direction: column; gap: 2px; }
@@ -75,7 +76,7 @@ a { color: inherit; }
 }
 .nav button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; }
 .nav button:hover { background: var(--card-2); color: var(--text); }
-.nav button.active { background: var(--accent-weak); color: var(--accent); }
+.nav button.active { background: var(--selected); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
 .sidebar .spacer { flex: 1; }
 .sidebar .foot { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 2px; }
 .sidebar .foot a, .sidebar .foot span {
@@ -86,8 +87,8 @@ a { color: inherit; }
 .sidebar .who { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 12px; color: var(--muted); }
 .avatar {
   width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
-  background: linear-gradient(140deg, #0d9488, #0f766e); color: #fff;
-  font-size: 11px; font-weight: 700; flex: none;
+  background: var(--selected); color: var(--muted); border: 1px solid var(--border);
+  font-size: 11px; font-weight: 600; flex: none;
 }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .topbar {
@@ -150,23 +151,21 @@ td.nowrap, th.nowrap { white-space: nowrap; }
   border-radius: 999px; font-size: 11px; font-weight: 500; white-space: nowrap;
   border: 1px solid transparent;
 }
-.badge.admin { color: var(--accent); background: var(--accent-weak); }
-.badge.member { color: var(--muted); background: color-mix(in srgb, var(--muted) 12%, transparent); }
-.badge.on { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
-.badge.off { color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent); }
-.pill.s2 { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
-.pill.s3 { color: var(--info); background: color-mix(in srgb, var(--info) 12%, transparent); }
-.pill.s4 { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
-.pill.s5 { color: var(--err); background: color-mix(in srgb, var(--err) 13%, transparent); }
+.badge.admin { color: var(--text); background: var(--card-2); border-color: var(--border); }
+.badge.member { color: var(--muted); background: transparent; border-color: var(--border); }
+.badge.on { color: var(--muted); background: transparent; border-color: transparent; }
+.badge.on::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.badge.off { color: var(--muted); background: transparent; border-color: transparent; }
+.badge.off::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--err); }
+.pill.s2 { color: var(--ok); background: transparent; }
+.pill.s3 { color: var(--muted); background: transparent; }
+.pill.s4 { color: var(--warn); background: transparent; }
+.pill.s5 { color: var(--err); background: transparent; }
 .method {
   display: inline-block; min-width: 54px; text-align: center; padding: 2px 6px;
   border-radius: 6px; font-size: 11px; font-weight: 600; font-family: ui-monospace, Consolas, monospace;
+  color: var(--muted); background: var(--card-2);
 }
-.method.GET { color: var(--info); background: color-mix(in srgb, var(--info) 12%, transparent); }
-.method.POST { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
-.method.PUT { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
-.method.PATCH { color: var(--muted); background: color-mix(in srgb, var(--muted) 13%, transparent); }
-.method.DELETE { color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent); }
 
 /* 控件 */
 input, select, textarea {
@@ -174,14 +173,14 @@ input, select, textarea {
   border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; min-height: 34px;
 }
 input::placeholder, textarea::placeholder { color: var(--soft); }
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-weak); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--border-strong); box-shadow: 0 0 0 3px var(--ring); }
 select { cursor: pointer; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid transparent;
   font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap;
 }
-.btn.primary { background: var(--text); color: var(--bg); }
+.btn.primary { background: var(--btn); color: var(--btn-fg); }
 .btn.primary:hover { opacity: 0.88; }
 .btn.ghost { background: var(--card); border-color: var(--border); color: var(--text); }
 .btn.ghost:hover { background: var(--card-2); }
@@ -201,7 +200,7 @@ select { cursor: pointer; }
   border-radius: 50%; background: #fff; transition: transform 0.15s;
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
 }
-.switch input:checked + .track { background: var(--ok); }
+.switch input:checked + .track { background: var(--text); }
 .switch input:checked + .track::after { transform: translateX(14px); }
 
 /* 行尾菜单 */
@@ -297,7 +296,7 @@ select { cursor: pointer; }
   border: 1px solid var(--border); background: var(--card-2); border-radius: 7px;
   padding: 4px 8px; font-size: 11px; color: var(--muted); cursor: pointer;
 }
-.history button:hover { color: var(--text); border-color: var(--accent); }
+.history button:hover { color: var(--text); border-color: var(--border-strong); }
 .response-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
 .tabs { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--card-2); }
 .tabs button {

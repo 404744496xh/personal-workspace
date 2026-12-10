@@ -26,22 +26,22 @@ def ui_dist_dir() -> Path:
 _AUTH_CSS = """
     :root {
       color-scheme: light;
-      --bg: light-dark(#f6f6f4, #09090b);
-      --glow-1: light-dark(rgb(13 148 136 / 0.20), rgb(13 148 136 / 0.22));
-      --glow-2: light-dark(rgb(16 185 129 / 0.16), rgb(16 185 129 / 0.18));
-      --card: light-dark(rgb(255 255 255 / 0.82), rgb(20 20 23 / 0.78));
-      --card-border: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.08));
-      --text: light-dark(#17171a, #f4f4f5);
-      --muted: light-dark(#6f6f78, #a1a1aa);
-      --field: light-dark(rgb(255 255 255 / 0.75), rgb(255 255 255 / 0.04));
-      --field-border: light-dark(rgb(0 0 0 / 0.10), rgb(255 255 255 / 0.12));
-      --ring: light-dark(rgb(15 118 110 / 0.22), rgb(45 212 191 / 0.28));
-      --accent: light-dark(#0f766e, #2dd4bf);
-      --accent-2: light-dark(#0d9488, #34d399);
+      --bg: light-dark(#fafafa, #0a0a0a);
+      --glow-1: light-dark(rgb(0 0 0 / 0.04), rgb(255 255 255 / 0.05));
+      --glow-2: light-dark(rgb(0 0 0 / 0.03), rgb(255 255 255 / 0.035));
+      --card: light-dark(rgb(255 255 255 / 0.92), rgb(17 17 17 / 0.92));
+      --card-border: light-dark(#e4e4e7, #262626);
+      --text: light-dark(#18181b, #ededed);
+      --muted: light-dark(#52525b, #a1a1a1);
+      --field: light-dark(#ffffff, #141414);
+      --field-border: light-dark(#e4e4e7, #2a2a2a);
+      --ring: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.10));
+      --btn: light-dark(#18181b, #ededed);
+      --btn-fg: light-dark(#ffffff, #0a0a0a);
       --danger: light-dark(#dc2626, #f87171);
       --grid-line: light-dark(rgb(0 0 0 / 0.035), rgb(255 255 255 / 0.04));
-      --shadow-color: light-dark(rgb(23 23 26 / 0.25), rgb(0 0 0 / 0.8));
-      --shadow: 0 24px 60px -20px var(--shadow-color);
+      --shadow-color: light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.6));
+      --shadow: 0 24px 60px -24px var(--shadow-color);
     }
     :root[data-theme="light"] { color-scheme: light; }
     :root[data-theme="dark"] { color-scheme: dark; }
@@ -97,10 +97,9 @@ _AUTH_CSS = """
     .mark {
       width: 44px; height: 44px; border-radius: 13px; flex: none;
       display: grid; place-items: center;
-      background: linear-gradient(140deg, var(--accent), var(--accent-2));
-      box-shadow: 0 10px 24px -8px rgb(13 148 136 / 0.5);
+      background: var(--btn);
     }
-    .mark svg { width: 22px; height: 22px; fill: #fff; }
+    .mark svg { width: 22px; height: 22px; fill: var(--btn-fg); }
     .brand-text { line-height: 1.2; }
     .brand-text strong { display: block; font-size: 15px; letter-spacing: 0.01em; }
     .brand-text span {
@@ -119,7 +118,7 @@ _AUTH_CSS = """
     .field.plain input { padding-right: 14px; }
     .field input::placeholder { color: var(--muted); opacity: 0.75; }
     .field input:focus {
-      border-color: var(--accent); box-shadow: 0 0 0 4px var(--ring); background: transparent;
+      border-color: var(--field-border); box-shadow: 0 0 0 4px var(--ring); background: var(--field);
     }
     .toggle {
       position: absolute; right: 6px; top: 6px; width: 34px; height: 34px;
@@ -131,12 +130,11 @@ _AUTH_CSS = """
     button.submit {
       margin-top: 6px; width: 100%; height: 46px;
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      border: 0; border-radius: 12px; font-size: 15px; font-weight: 600; color: #fff;
-      background: linear-gradient(120deg, var(--accent), var(--accent-2));
-      box-shadow: 0 14px 30px -14px rgb(13 148 136 / 0.5);
-      cursor: pointer; transition: transform 0.15s, box-shadow 0.15s, filter 0.15s;
+      border: 0; border-radius: 12px; font-size: 15px; font-weight: 600;
+      color: var(--btn-fg); background: var(--btn);
+      cursor: pointer; transition: transform 0.15s, opacity 0.15s;
     }
-    button.submit:hover { transform: translateY(-1px); filter: brightness(1.05); }
+    button.submit:hover { opacity: 0.9; }
     button.submit:active { transform: translateY(0); }
     button.submit:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--ring); }
     button.submit svg { width: 17px; height: 17px; fill: currentColor; }
@@ -147,8 +145,8 @@ _AUTH_CSS = """
     }
     .error svg { width: 16px; height: 16px; flex: none; fill: currentColor; }
     .switch { margin: 18px 0 0; font-size: 13px; color: var(--muted); text-align: center; }
-    .switch a { color: var(--accent); text-decoration: none; font-weight: 600; }
-    .switch a:hover { text-decoration: underline; }
+    .switch a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+    .switch a:hover { opacity: 0.8; }
     footer {
       margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--card-border);
       display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted);
