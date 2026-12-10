@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     halo_base_url: str = Field(default="", validation_alias="HALO_BASE_URL")
     halo_token: str = Field(default="", validation_alias="HALO_TOKEN")
 
+    # 开放注册开关；关掉后只有已有账号能登录
+    registration_enabled: bool = Field(default=True, validation_alias="WORKSPACE_REGISTRATION")
+
     # 自动报告调度，测试环境默认关闭
     auto_report_enabled: bool = Field(default=True, validation_alias="AUTO_REPORT_ENABLED")
 

@@ -1,0 +1,169 @@
+from httpx import ASGITransport, AsyncClient
+
+from tests.helpers import PREFIX
+
+
+def new_client(app, **kwargs) -> AsyncClient:
+    return AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", **kwargs
+    )
+
+
+async def test_register_login_me_logout(app):
+    async with new_client(app) as client:
+        registered = await client.post(
+            f"{PREFIX}/auth/register",
+            json={"username": "alice", "password": "secret12345", "displayName": "Alice"},
+        )
+        assert registered.status_code == 200
+        assert registered.json()["username"] == "alice"
+        # 第一个注册的用户是管理员
+        assert registered.json()["role"] == "admin"
+
+        me = await client.get(f"{PREFIX}/auth/me")
+        assert me.status_code == 200
+        assert me.json()["displayName"] == "Alice"
+        assert me.json()["legacy"] is False
+
+        assert (await client.post(f"{PREFIX}/auth/logout")).status_code == 204
+        assert (await client.get(f"{PREFIX}/auth/me")).status_code == 401
+
+        logged_in = await client.post(
+            f"{PREFIX}/auth/login",
+            json={"username": "alice", "password": "secret12345"},
+        )
+        assert logged_in.status_code == 200
+        assert (await client.get(f"{PREFIX}/auth/me")).status_code == 200
+
+
+async def test_register_validation(app):
+    async with new_client(app) as client:
+        weak = await client.post(
+            f"{PREFIX}/auth/register", json={"username": "bob", "password": "short"}
+        )
+        assert weak.status_code == 400
+        assert "10 位" in weak.json()["error"]["message"]
+
+        invalid_name = await client.post(
+            f"{PREFIX}/auth/register",
+            json={"username": "Bad Name", "password": "secret12345"},
+        )
+        assert invalid_name.status_code == 400
+
+        ok = await client.post(
+            f"{PREFIX}/auth/register",
+            json={"username": "bob", "password": "secret12345"},
+        )
+        assert ok.status_code == 200
+        # 每个用例是独立内存库，bob 在这个库里也是第一个用户
+        assert ok.json()["role"] == "admin"
+
+        duplicate = await client.post(
+            f"{PREFIX}/auth/register",
+            json={"username": "bob", "password": "secret12345"},
+        )
+        assert duplicate.status_code == 409
+
+
+async def test_wrong_password_and_rate_limit(app):
+    async with new_client(app) as client:
+        await client.post(
+            f"{PREFIX}/auth/register",
+            json={"username": "ratelimit", "password": "secret12345"},
+        )
+        for _ in range(5):
+            response = await client.post(
+                f"{PREFIX}/auth/login",
+                json={"username": "ratelimit", "password": "wrong123456"},
+            )
+            assert response.status_code == 401
+
+        blocked = await client.post(
+            f"{PREFIX}/auth/login",
+            json={"username": "ratelimit", "password": "secret12345"},
+        )
+        assert blocked.status_code == 429
+        assert "尝试次数过多" in blocked.json()["error"]["message"]
+
+
+async def test_two_users_do_not_share_data(app):
+    async with new_client(app) as alice:
+        await alice.post(
+            f"{PREFIX}/auth/register",
+            json={"username": "alice2", "password": "secret12345"},
+        )
+        project = (
+            await alice.post(f"{PREFIX}/projects", json={"title": "Alice 的项目"})
+        ).json()
+        await alice.post(
+            f"{PREFIX}/todos",
+            json={"title": "Alice 的待办", "priority": "LOW", "project": project["name"]},
+        )
+
+        async with new_client(app) as bob:
+            await bob.post(
+                f"{PREFIX}/auth/register",
+                json={"username": "bob2", "password": "secret12345"},
+            )
+            assert (await bob.get(f"{PREFIX}/projects")).json() == []
+            assert (await bob.get(f"{PREFIX}/todos")).json()["items"] == []
+            assert (
+                await bob.get(f"{PREFIX}/search", params={"q": "Alice"})
+            ).json()["hits"] == []
+
+            # 拿别人项目/待办的 name 也读不到、删不掉
+            todos = (await alice.get(f"{PREFIX}/todos")).json()["items"]
+            assert todos
+            assert (
+                await bob.delete(
+                    f"{PREFIX}/todos/{todos[0]['name']}", params={"confirm": "true"}
+                )
+            ).status_code == 404
+            assert (
+                await bob.delete(
+                    f"{PREFIX}/projects/{project['name']}", params={"confirm": "true"}
+                )
+            ).status_code == 404
+
+
+async def test_api_token_belongs_to_user(app):
+    async with new_client(app) as alice:
+        await alice.post(
+            f"{PREFIX}/auth/register",
+            json={"username": "tokenuser", "password": "secret12345"},
+        )
+        await alice.post(f"{PREFIX}/projects", json={"title": "令牌项目"})
+
+        created = await alice.post(
+            f"{PREFIX}/auth/tokens", json={"name": "mcp"}
+        )
+        assert created.status_code == 200
+        token = created.json()["token"]
+        assert token.startswith("pat_")
+        token_id = created.json()["id"]
+
+        async with new_client(
+            app, headers={"Authorization": f"Bearer {token}"}
+        ) as via_token:
+            me = await via_token.get(f"{PREFIX}/auth/me")
+            assert me.json()["username"] == "tokenuser"
+            assert len((await via_token.get(f"{PREFIX}/projects")).json()) == 1
+
+        assert (
+            await alice.delete(f"{PREFIX}/auth/tokens/{token_id}")
+        ).status_code == 204
+        async with new_client(
+            app, headers={"Authorization": f"Bearer {token}"}
+        ) as revoked:
+            assert (await revoked.get(f"{PREFIX}/projects")).status_code == 401
+
+
+async def test_legacy_token_still_works(client):
+    me = await client.get(f"{PREFIX}/auth/me")
+    assert me.status_code == 200
+    assert me.json()["legacy"] is True
+    assert me.json()["username"] == "tester"
+    # 兼容令牌不能创建个人令牌
+    assert (
+        await client.post(f"{PREFIX}/auth/tokens", json={"name": "x"})
+    ).status_code == 400

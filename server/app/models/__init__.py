@@ -7,8 +7,10 @@ from app.models.settings import WorkspaceSettings
 from app.models.skill import Skill
 from app.models.sync_log import SyncLog
 from app.models.todo import Todo
+from app.models.user import ApiToken, User, UserSession
 
 __all__ = [
+    "ApiToken",
     "Note",
     "NoteTemplateSet",
     "Project",
@@ -17,5 +19,7 @@ __all__ = [
     "Skill",
     "SyncLog",
     "Todo",
+    "User",
+    "UserSession",
     "WorkspaceSettings",
 ]

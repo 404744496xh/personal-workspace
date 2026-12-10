@@ -1,36 +1,93 @@
-"""请求依赖：鉴权与当前数据所有者。"""
+"""请求依赖：会话 / API 令牌鉴权与数据所有者。"""
 
 import secrets
+from dataclasses import dataclass
 
-from fastapi import Header, Request
+from fastapi import Depends, Header, Request
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.errors import ApiError
+from app.db import get_session
+from app.services import auth
 from app.services.storage import Storage
 
-COOKIE_NAME = "workspace_token"
+SESSION_COOKIE = "workspace_session"
+# 兼容早期单令牌部署写入的 Cookie，后续可以删掉
+LEGACY_COOKIE = "workspace_token"
+
+
+@dataclass
+class Identity:
+    username: str
+    display_name: str
+    role: str
+    user_id: str | None
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == "admin"
+
+    @property
+    def is_legacy(self) -> bool:
+        return self.user_id is None
 
 
 def get_storage(request: Request) -> Storage:
     return request.app.state.storage
 
 
-def current_owner(
+async def current_identity(
     request: Request,
     authorization: str | None = Header(default=None),
-) -> str:
-    """单用户模型：校验令牌后统一返回配置里的 owner。
+    session: AsyncSession = Depends(get_session),
+) -> Identity:
+    """优先 Authorization: Bearer，其次登录 Cookie。
 
-    支持两种携带方式：请求头 Bearer（MCP / 脚本）和登录后写入的 Cookie（页面）。
-    令牌为空时跳过校验，方便本机调试；部署时必须配置 WORKSPACE_TOKEN。
+    Bearer 既支持用户自己的 pat_ 令牌，也兼容旧的 WORKSPACE_TOKEN 配置。
     """
     settings = request.app.state.settings
-    if settings.workspace_token:
-        expected = settings.workspace_token
-        bearer = authorization[7:] if (authorization or "").startswith("Bearer ") else ""
-        cookie = request.cookies.get(COOKIE_NAME, "")
-        if not (
-            secrets.compare_digest(bearer, expected)
-            or secrets.compare_digest(cookie, expected)
+    bearer = authorization[7:] if (authorization or "").startswith("Bearer ") else ""
+    if bearer:
+        if settings.workspace_token and secrets.compare_digest(
+            bearer, settings.workspace_token
         ):
-            raise ApiError.unauthorized()
-    return settings.workspace_owner
+            return Identity(
+                username=settings.workspace_owner,
+                display_name=settings.workspace_owner,
+                role="admin",
+                user_id=None,
+            )
+        user = await auth.resolve_api_token(session, bearer)
+        if user is not None:
+            return Identity(
+                username=user.username,
+                display_name=user.display_name,
+                role=user.role,
+                user_id=user.id,
+            )
+
+    cookie = request.cookies.get(SESSION_COOKIE) or request.cookies.get(LEGACY_COOKIE)
+    if cookie:
+        if settings.workspace_token and secrets.compare_digest(
+            cookie, settings.workspace_token
+        ):
+            return Identity(
+                username=settings.workspace_owner,
+                display_name=settings.workspace_owner,
+                role="admin",
+                user_id=None,
+            )
+        user = await auth.resolve_session(session, cookie)
+        if user is not None:
+            return Identity(
+                username=user.username,
+                display_name=user.display_name,
+                role=user.role,
+                user_id=user.id,
+            )
+
+    raise ApiError.unauthorized()
+
+
+async def current_owner(identity: Identity = Depends(current_identity)) -> str:
+    return identity.username
