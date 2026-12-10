@@ -7,10 +7,36 @@
 - 范围：读写（不提供删除工具）
 - 依赖：Node.js ≥ 20
 
+## 指向独立服务（自托管）
+
+独立服务（仓库 `server/`）与插件的 API 路径和字段完全一致，MCP 不需要改代码，只改两个环境变量：
+
+1. 浏览器登录独立服务 → 设置 → 账号 → 「MCP / API 令牌」→ 生成，复制 `pat_...`
+2. 令牌存到本机文件（例如 `plugin/mcp/.token`，已被忽略），或直接写进客户端配置的 `env`
+3. 客户端环境变量：
+
+```text
+WORKSPACE_BASE_URL=http://127.0.0.1:8000
+WORKSPACE_TOKEN_FILE=D:\Projects\halo\plugins\personal-workspace\plugin\mcp\.token
+```
+
+路径仍是 `/apis/api.workspace.halo.run/v1alpha1/*`，18 个工具全部可用。
+
+本地验证：
+
+```bash
+# 独立服务已启动在 8000
+cd plugin/mcp
+npm run build
+WORKSPACE_BASE_URL=http://127.0.0.1:8000 WORKSPACE_TOKEN_FILE=./.token npm run smoke
+```
+
+冒烟测试会创建临时的项目、待办和文档，验证模块自动补充、项目状态快照、搜索等行为。
+
 ## 最短路径
 
 ```bat
-cd /d D:\qt\halo\plugins\personal-workspace\mcp
+cd /d D:\Projects\halo\plugins\personal-workspace\plugin\mcp
 npm install
 npm run build
 notepad .token
@@ -20,10 +46,10 @@ notepad .token
 
 ## 准备个人令牌
 
-1. 打开 Halo 后台 → 个人中心 → 个人令牌 → 新建。
+1. 用 Halo 时：打开 Halo 后台 → 个人中心 → 个人令牌 → 新建；用独立服务时：设置 → 账号 → MCP / API 令牌 → 生成。
 2. 角色至少包含 `authenticated`（工作台 API 权限已聚合到该角色）；如果界面里没有，选你日常使用、能访问工作台的角色。
 3. 复制只显示一次的 `pat_...`，存到本机文件，例如：
-   `D:\qt\halo\plugins\personal-workspace\mcp\.token`
+   `D:\Projects\halo\plugins\personal-workspace\plugin\mcp\.token`
 4. 该文件已被 `.gitignore` 忽略；不要把令牌写进代码、提交记录或聊天里。
 
 服务支持两种配置方式，推荐文件方式：
@@ -36,7 +62,7 @@ notepad .token
 公共参数：
 
 - 命令：`D:\devtool\nodejs\node.exe`（用绝对路径最稳；PATH 可用时也可以写 `node`）
-- 参数：`D:\qt\halo\plugins\personal-workspace\mcp\dist\index.js`
+- 参数：`D:\Projects\halo\plugins\personal-workspace\plugin\mcp\dist\index.js`
 - 环境变量：
   - `WORKSPACE_BASE_URL`：站点地址，不带末尾斜杠；本地测试可用 `http://127.0.0.1:8093`
   - `WORKSPACE_TOKEN_FILE`：令牌文件绝对路径
@@ -77,8 +103,8 @@ Settings → Tools & MCP → Add Custom MCP，或写入全局 `%USERPROFILE%\.cu
 ```bat
 claude mcp add personal-workspace ^
   -e WORKSPACE_BASE_URL=https://www.xiahan.asia ^
-  -e WORKSPACE_TOKEN_FILE=D:\qt\halo\plugins\personal-workspace\mcp\.token ^
-  -- "D:\devtool\nodejs\node.exe" "D:\qt\halo\plugins\personal-workspace\mcp\dist\index.js"
+  -e WORKSPACE_TOKEN_FILE=D:\Projects\halo\plugins\personal-workspace\plugin\mcp\.token ^
+  -- "D:\devtool\nodejs\node.exe" "D:\Projects\halo\plugins\personal-workspace\plugin\mcp\dist\index.js"
 ```
 
 具体参数以 `claude mcp add --help` 为准。
@@ -170,9 +196,9 @@ ChatGPT 网页版、Claude 网页版、手机 AI 等不能启动你电脑上的�
 仅用于本地 8093 测试台；会创建并清理临时数据，不要直接对生产跑。
 
 ```bat
-cd /d D:\qt\halo\plugins\personal-workspace\mcp
+cd /d D:\Projects\halo\plugins\personal-workspace\plugin\mcp
 set WORKSPACE_BASE_URL=http://127.0.0.1:8093
-set WORKSPACE_TOKEN_FILE=D:\qt\halo\plugins\personal-workspace\mcp\.token
+set WORKSPACE_TOKEN_FILE=D:\Projects\halo\plugins\personal-workspace\plugin\mcp\.token
 npm run smoke
 ```
 

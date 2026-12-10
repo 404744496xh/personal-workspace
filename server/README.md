@@ -85,7 +85,7 @@ DATABASE_URL=sqlite+aiosqlite:///./dev.db WORKSPACE_TOKEN=dev-token AUTO_REPORT_
 - **注册**：`/register` 开放注册，用户名 3–32 位小写字母/数字/`_`/`-`，密码至少 10 位且含字母和数字；第一个注册的用户是管理员
 - **登录**：`/login`，成功后写入 HttpOnly + SameSite=Lax 会话 Cookie，30 天滑动过期
 - **接口**：`POST /auth/register`、`POST /auth/login`、`POST /auth/logout`、`GET /auth/me`、`POST /auth/password`
-- **MCP / 脚本**：`POST /auth/tokens` 生成 `pat_` 令牌，请求头 `Authorization: Bearer <token>`；可随时吊销
+- **MCP / 脚本**：`POST /auth/tokens` 生成 `pat_` 令牌，请求头 `Authorization: Bearer <token>`；可随时吊销。客户端指向本服务的方法见 `plugin/mcp/README.md` 的「指向独立服务」
 - **用户隔离**：业务表的 owner 就是用户名，所有查询按当前登录用户过滤
 - **关闭注册**：`WORKSPACE_REGISTRATION=false`，已有账号不受影响
 - 没有邮件服务，忘记密码需要直接改库或由管理员重置
