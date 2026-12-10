@@ -63,8 +63,9 @@ DATABASE_URL=sqlite+aiosqlite:///./dev.db WORKSPACE_TOKEN=dev-token AUTO_REPORT_
 | 变量 | 说明 |
 |---|---|
 | `DATABASE_URL` | `postgresql+asyncpg://user:pass@host:5432/workbench` |
-| `WORKSPACE_TOKEN` | 单用户令牌，请求头 `Authorization: Bearer <token>`；留空仅限本机开发 |
-| `WORKSPACE_OWNER` | 数据归属用户名，写入每条记录的 owner |
+| `WORKSPACE_REGISTRATION` | 是否开放注册，默认 `true` |
+| `WORKSPACE_TOKEN` | 兼容用的旧单令牌，映射到 `WORKSPACE_OWNER`；新部署建议改用账号 |
+| `WORKSPACE_OWNER` | 旧单令牌对应的用户名 |
 | `AI_BASE_URL` | OpenAI 兼容地址，例如 `https://api.siliconflow.cn/v1` |
 | `AI_MODEL` | 对话模型名 |
 | `AI_API_KEY` | 接口密钥 |
@@ -77,6 +78,16 @@ DATABASE_URL=sqlite+aiosqlite:///./dev.db WORKSPACE_TOKEN=dev-token AUTO_REPORT_
 
 密钥只放环境变量，不提交到仓库。
 
+## 账号与登录
+
+- **注册**：`/register` 开放注册，用户名 3–32 位小写字母/数字/`_`/`-`，密码至少 10 位且含字母和数字；第一个注册的用户是管理员
+- **登录**：`/login`，成功后写入 HttpOnly + SameSite=Lax 会话 Cookie，30 天滑动过期
+- **接口**：`POST /auth/register`、`POST /auth/login`、`POST /auth/logout`、`GET /auth/me`、`POST /auth/password`
+- **MCP / 脚本**：`POST /auth/tokens` 生成 `pat_` 令牌，请求头 `Authorization: Bearer <token>`；可随时吊销
+- **用户隔离**：业务表的 owner 就是用户名，所有查询按当前登录用户过滤
+- **关闭注册**：`WORKSPACE_REGISTRATION=false`，已有账号不受影响
+- 没有邮件服务，忘记密码需要直接改库或由管理员重置
+
 ## 实现进度
 
 已实现（前端可以直接指向本服务，页面与插件版一致）：
@@ -84,7 +95,7 @@ DATABASE_URL=sqlite+aiosqlite:///./dev.db WORKSPACE_TOKEN=dev-token AUTO_REPORT_
 - 项目、待办、文档、快捷命令、Skill、项目 Agent：完整 CRUD 与筛选
 - 搜索、变更同步、备份导入导出、图片上传、AI 报告、AI 导入、文档摘要、AI 润色
 - 设置（快捷键 / AI / 报告模板 / 自动报告）、文档模板
-- 单用户令牌鉴权（Bearer 或登录 Cookie）、`/workspace` 页面与静态资源、Halo 文章代理
+- 账号注册登录、会话 Cookie、个人 API 令牌、按用户隔离；`/workspace` 页面与静态资源、Halo 文章代理
 
 说明与限制：
 
