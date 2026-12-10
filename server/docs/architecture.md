@@ -22,11 +22,14 @@ main.py                   应用装配：路由、静态资源、生命周期、
    ├─ images.py           图片上传
    ├─ pages_api.py        /workspace/api/* 页面接口（设置、报告、AI）
    ├─ halo_proxy.py       文章接口代理
+   ├─ admin.py            管理后台接口（用户、日志、在线调用）
+   └─ ...
    └─ deps.py             当前用户与存储依赖
 services/                 业务层：事务、级联、外部调用
 models/                   SQLAlchemy 模型
 schemas/                  Pydantic 模型（对外 camelCase）
 pages.py                  登录/注册/工作台 HTML 外壳
+admin_page.py             管理后台 HTML（原生 JS，无构建）
 ```
 
 规则：
@@ -96,3 +99,4 @@ pages.py                  登录/注册/工作台 HTML 外壳
 - 文章导入/关联仍依赖 Halo，通过 `HALO_BASE_URL` + `HALO_TOKEN` 代理，未配置时该功能报「不可用」
 - 没有邮件服务，忘记密码只能改库或管理员重置
 - 自动报告调度没有分布式锁，多实例部署会重复执行
+- 调用日志只存在进程内存里，重启丢失、多实例不共享；需要长期审计时再落库

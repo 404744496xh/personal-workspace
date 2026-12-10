@@ -32,7 +32,7 @@ JAVA_HOME="D:/devtool/PyCharm 2025.1/jbr" ./gradlew build --offline
 uv sync
 uv run alembic upgrade head          # 迁移；alembic.ini 必须保持纯 ASCII，否则中文 Windows 按 GBK 读取报错
 uv run uvicorn app.main:app --reload  # 默认 8000 端口
-uv run pytest                         # 55 个接口测试，跑在内存 SQLite 上
+uv run pytest                         # 58 个接口测试，跑在内存 SQLite 上
 uv run ruff check .
 ```
 

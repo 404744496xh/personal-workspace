@@ -23,6 +23,7 @@
 | POST | `/auth/login` | `{username,password}`，写会话 Cookie |
 | POST | `/auth/logout` | 删除当前会话，204 |
 | GET | `/auth/me` | 当前用户；兼容令牌返回 `legacy: true` |
+| PATCH | `/auth/profile` | `{displayName}`，修改显示名称 |
 | POST | `/auth/password` | `{oldPassword,newPassword}`，吊销其他会话 |
 | GET | `/auth/tokens` | 个人 API 令牌列表 |
 | POST | `/auth/tokens` | `{name}`，返回 `token`（只显示一次） |
@@ -171,6 +172,21 @@ GET /changes?since=0&limit=200
 | POST | `/note-summary` | `{title?,content,note?}` → `{summary}` |
 | POST | `/ai-import` | `{text,project?}` → `{rows:[...]}` |
 | POST | `/report`、`/report-v2`…`/report-v6` | `{view,start,end}` → `{title,content,todo}` |
+
+## 管理后台 `/admin/api`（仅管理员）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/admin/api/users` | 用户列表 |
+| POST | `/admin/api/users` | `{username,password,displayName?,role?}` 创建 |
+| PATCH | `/admin/api/users/{id}` | 改显示名称、角色、停用；不能停用或降级自己 |
+| POST | `/admin/api/users/{id}/reset-password` | `{password}`，同时吊销该用户会话 |
+| GET | `/admin/api/logs?limit=&user=&path=&status=` | 最近调用记录与统计 |
+| POST | `/admin/api/call` | `{method,path,body?}`，以当前管理员身份执行自身接口 |
+
+`/admin/api/call` 只允许 `/apis/api.workspace.halo.run/v1alpha1/` 和 `/workspace/api/` 前缀，防止被当成任意 HTTP 代理。
+
+页面：`GET /admin`，非管理员 403，未登录跳登录页。
 
 ## 文章代理
 
