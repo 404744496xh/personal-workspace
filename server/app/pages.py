@@ -27,34 +27,34 @@ _AUTH_CSS = """
     :root {
       color-scheme: light dark;
       --bg: #f6f6f4;
-      --glow-1: rgb(59 130 246 / 0.20);
-      --glow-2: rgb(168 85 247 / 0.16);
+      --glow-1: rgb(249 115 22 / 0.20);
+      --glow-2: rgb(245 158 11 / 0.16);
       --card: rgb(255 255 255 / 0.82);
       --card-border: rgb(0 0 0 / 0.07);
       --text: #17171a;
       --muted: #6f6f78;
       --field: rgb(255 255 255 / 0.75);
       --field-border: rgb(0 0 0 / 0.10);
-      --ring: rgb(37 99 235 / 0.22);
-      --accent: #2563eb;
-      --accent-2: #7c3aed;
+      --ring: rgb(234 88 12 / 0.22);
+      --accent: #ea580c;
+      --accent-2: #f59e0b;
       --danger: #dc2626;
       --shadow: 0 24px 60px -20px rgb(23 23 26 / 0.25);
     }
     @media (prefers-color-scheme: dark) {
       :root {
         --bg: #09090b;
-        --glow-1: rgb(59 130 246 / 0.22);
-        --glow-2: rgb(168 85 247 / 0.18);
+        --glow-1: rgb(249 115 22 / 0.22);
+        --glow-2: rgb(245 158 11 / 0.18);
         --card: rgb(20 20 23 / 0.78);
         --card-border: rgb(255 255 255 / 0.08);
         --text: #f4f4f5;
         --muted: #a1a1aa;
         --field: rgb(255 255 255 / 0.04);
         --field-border: rgb(255 255 255 / 0.12);
-        --ring: rgb(96 165 250 / 0.28);
-        --accent: #3b82f6;
-        --accent-2: #8b5cf6;
+        --ring: rgb(251 146 60 / 0.28);
+        --accent: #fb923c;
+        --accent-2: #fbbf24;
         --danger: #f87171;
         --shadow: 0 30px 70px -24px rgb(0 0 0 / 0.8);
       }
@@ -111,7 +111,7 @@ _AUTH_CSS = """
       width: 44px; height: 44px; border-radius: 13px; flex: none;
       display: grid; place-items: center;
       background: linear-gradient(140deg, var(--accent), var(--accent-2));
-      box-shadow: 0 10px 24px -8px rgb(37 99 235 / 0.55);
+      box-shadow: 0 10px 24px -8px rgb(234 88 12 / 0.5);
     }
     .mark svg { width: 22px; height: 22px; fill: #fff; }
     .brand-text { line-height: 1.2; }
@@ -146,7 +146,7 @@ _AUTH_CSS = """
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
       border: 0; border-radius: 12px; font-size: 15px; font-weight: 600; color: #fff;
       background: linear-gradient(120deg, var(--accent), var(--accent-2));
-      box-shadow: 0 14px 30px -14px rgb(37 99 235 / 0.65);
+      box-shadow: 0 14px 30px -14px rgb(234 88 12 / 0.55);
       cursor: pointer; transition: transform 0.15s, box-shadow 0.15s, filter 0.15s;
     }
     button.submit:hover { transform: translateY(-1px); filter: brightness(1.05); }
