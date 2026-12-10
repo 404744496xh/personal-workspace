@@ -2,12 +2,19 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ApiError,
+  changePassword,
+  createApiToken,
+  getAuthMe,
   getReportDefaults,
   getWorkspaceSettings,
+  listApiTokens,
+  revokeApiToken,
   saveWorkspaceSettings,
-  testAiConnection
+  testAiConnection,
+  updateProfile
 } from '../api'
 import type { AiTestResult, WorkspaceSettings } from '../types'
+import type { ApiTokenRow, AuthUser } from '../api'
 import { messageOf } from '../utils'
 import { useToast } from '../lib/toast'
 import Button from '../components/ui/Button.vue'
@@ -42,14 +49,21 @@ const EMPTY: WorkspaceSettings = {
   autoYearlyTime: '18:00'
 }
 
-type Category = 'shortcuts' | 'ai' | 'reports' | 'backup'
+type Category = 'shortcuts' | 'ai' | 'reports' | 'backup' | 'account'
 
-const CATEGORIES: { key: Category; label: string; keywords: string }[] = [
+const BASE_CATEGORIES: { key: Category; label: string; keywords: string }[] = [
   { key: 'shortcuts', label: '快捷键', keywords: '快捷键 折叠 新建待办 搜索 键盘 z+d+v n+t s+s' },
   { key: 'ai', label: 'AI 设置', keywords: 'AI 接口 地址 模型 API Key 连接' },
   { key: 'reports', label: '报告', keywords: '报告 周报 月报 年终总结 模板 自动生成 负责人 团队 时间' },
   { key: 'backup', label: '数据备份', keywords: '备份 导出 导入 ZIP 数据 恢复' }
 ]
+
+// 账号分类只在独立服务里出现；Halo 插件没有 /auth 接口，加载失败就隐藏
+const ACCOUNT_CATEGORY = {
+  key: 'account' as Category,
+  label: '账号',
+  keywords: '账号 用户 密码 令牌 token MCP 退出 管理后台'
+}
 
 const WEEKDAYS = [
   { value: 1, label: '周一' },
@@ -74,10 +88,26 @@ const testResult = ref<AiTestResult | null>(null)
 const testError = ref('')
 const { toast, show } = useToast()
 
+const showAccount = ref(false)
+const authUser = ref<AuthUser | null>(null)
+const tokens = ref<ApiTokenRow[]>([])
+const accountError = ref('')
+const accountMessage = ref('')
+const profileName = ref('')
+const oldPassword = ref('')
+const newPassword = ref('')
+const tokenName = ref('')
+const createdToken = ref('')
+const accountBusy = ref(false)
+
+const categories = computed(() => (
+  showAccount.value ? [...BASE_CATEGORIES, ACCOUNT_CATEGORY] : BASE_CATEGORIES
+))
+
 const filtered = computed(() => {
   const term = keyword.value.trim().toLowerCase()
   if (!term) return [selected.value]
-  return CATEGORIES
+  return categories.value
     .filter((category) => category.keywords.toLowerCase().includes(term)
       || category.label.toLowerCase().includes(term))
     .map((category) => category.key)
@@ -89,6 +119,84 @@ function handleError(err: unknown): void {
     return
   }
   error.value = messageOf(err)
+}
+
+async function loadAccount(): Promise<void> {
+  try {
+    const me = await getAuthMe()
+    authUser.value = me
+    profileName.value = me.displayName
+    showAccount.value = true
+    tokens.value = await listApiTokens()
+  } catch {
+    // 插件环境没有这些接口，直接不显示账号分类
+    showAccount.value = false
+  }
+}
+
+function accountMsg(text: string, ok = true): void {
+  accountError.value = ok ? '' : text
+  accountMessage.value = ok ? text : ''
+}
+
+async function saveProfile(): Promise<void> {
+  if (accountBusy.value) return
+  accountBusy.value = true
+  try {
+    const me = await updateProfile(profileName.value)
+    authUser.value = me
+    profileName.value = me.displayName
+    accountMsg('显示名称已更新')
+  } catch (err) {
+    accountMsg(messageOf(err), false)
+  } finally {
+    accountBusy.value = false
+  }
+}
+
+async function submitPassword(): Promise<void> {
+  if (accountBusy.value) return
+  accountBusy.value = true
+  try {
+    await changePassword(oldPassword.value, newPassword.value)
+    oldPassword.value = ''
+    newPassword.value = ''
+    accountMsg('密码已更新，其他设备需要重新登录')
+  } catch (err) {
+    accountMsg(messageOf(err), false)
+  } finally {
+    accountBusy.value = false
+  }
+}
+
+async function createToken(): Promise<void> {
+  if (accountBusy.value) return
+  accountBusy.value = true
+  try {
+    const created = await createApiToken(tokenName.value)
+    createdToken.value = created.token
+    tokenName.value = ''
+    tokens.value = await listApiTokens()
+    accountMsg('令牌已生成，请立即复制保存')
+  } catch (err) {
+    accountMsg(messageOf(err), false)
+  } finally {
+    accountBusy.value = false
+  }
+}
+
+async function removeToken(id: string): Promise<void> {
+  try {
+    await revokeApiToken(id)
+    tokens.value = tokens.value.filter((token) => token.id !== id)
+    accountMsg('令牌已吊销')
+  } catch (err) {
+    accountMsg(messageOf(err), false)
+  }
+}
+
+function formatDay(value: string | null): string {
+  return value ? value.slice(0, 10) : '从未使用'
 }
 
 async function load(): Promise<void> {
@@ -110,6 +218,7 @@ async function load(): Promise<void> {
     handleError(err)
   } finally {
     loading.value = false
+    void loadAccount()
   }
 }
 
@@ -216,7 +325,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
       <div class="flex min-h-0 flex-1">
         <nav class="w-[180px] shrink-0 overflow-y-auto border-r border-black/[0.06] p-2 dark:border-white/[0.08]" aria-label="设置分类">
           <button
-            v-for="category in CATEGORIES"
+            v-for="category in categories"
             :key="category.key"
             type="button"
             class="flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] font-medium transition-colors"
@@ -236,6 +345,10 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
             <svg v-else-if="category.key === 'reports'" class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <rect x="4" y="3.5" width="16" height="17" rx="2" stroke="currentColor" stroke-width="1.5" />
               <path d="M8 16v-4M12 16V8M16 16v-6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            </svg>
+            <svg v-else-if="category.key === 'account'" class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="8" r="3.5" stroke="currentColor" stroke-width="1.5" />
+              <path d="M5 20c.8-3.4 3.6-5.5 7-5.5s6.2 2.1 7 5.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
             </svg>
             <svg v-else class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <rect x="3.5" y="4" width="17" height="5" rx="1.5" stroke="currentColor" stroke-width="1.5" />
@@ -417,7 +530,77 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                 </div>
               </section>
 
-              <section v-else class="mb-4">
+              <section v-else-if="key === 'account'" class="mb-6">
+                <h3 class="text-[16px] font-semibold">账号</h3>
+                <p class="mt-1 text-[12px] leading-relaxed text-[#6e6e73] dark:text-[#98989d]">
+                  这里只影响你自己的账号，修改立即生效，不需要点右上角保存
+                </p>
+                <p v-if="accountError" class="mt-3 rounded-[12px] bg-[#FF3B30]/10 px-3 py-2 text-[12px] text-[#D70015] dark:text-[#FF6961]">
+                  {{ accountError }}
+                </p>
+                <p v-else-if="accountMessage" class="mt-3 rounded-[12px] bg-[#34C759]/10 px-3 py-2 text-[12px] text-[#248A3D] dark:text-[#30D158]">
+                  {{ accountMessage }}
+                </p>
+
+                <div class="mt-4 rounded-[12px] border border-black/[0.07] p-4 dark:border-white/[0.10]">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p class="text-[13px] font-medium">用户名</p>
+                      <p class="text-[12px] text-[#6e6e73] dark:text-[#98989d]">{{ authUser?.username }}</p>
+                    </div>
+                    <span class="rounded-full bg-black/[0.05] px-2.5 py-1 text-[11px] text-[#6e6e73] dark:bg-white/[0.08] dark:text-[#98989d]">
+                      {{ authUser?.role === 'admin' ? '管理员' : '成员' }}
+                    </span>
+                  </div>
+                  <div class="mt-3 flex flex-wrap items-end gap-2">
+                    <label class="flex min-w-[220px] flex-1 flex-col gap-1">
+                      <span class="text-[12px] font-medium text-[#6e6e73] dark:text-[#98989d]">显示名称</span>
+                      <Input v-model="profileName" placeholder="页面右上角显示的名字" />
+                    </label>
+                    <Button size="sm" :disabled="accountBusy" @click="saveProfile">保存</Button>
+                  </div>
+                  <div class="mt-3 flex flex-wrap gap-4 text-[12px]">
+                    <a v-if="authUser?.role === 'admin'" href="/admin" target="_blank" class="text-[#007AFF] hover:underline dark:text-[#64B5FF]">
+                      打开管理后台 →
+                    </a>
+                    <a href="/logout" class="text-[#6e6e73] hover:underline dark:text-[#98989d]">退出登录</a>
+                  </div>
+                </div>
+
+                <div class="mt-4 rounded-[12px] border border-black/[0.07] p-4 dark:border-white/[0.10]">
+                  <p class="text-[13px] font-medium">修改密码</p>
+                  <p class="mt-1 text-[12px] text-[#6e6e73] dark:text-[#98989d]">至少 10 位，含字母和数字；修改后其他设备会退出登录</p>
+                  <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Input v-model="oldPassword" type="password" placeholder="原密码" autocomplete="current-password" />
+                    <Input v-model="newPassword" type="password" placeholder="新密码" autocomplete="new-password" />
+                  </div>
+                  <Button class="mt-3" size="sm" :disabled="accountBusy" @click="submitPassword">更新密码</Button>
+                </div>
+
+                <div class="mt-4 rounded-[12px] border border-black/[0.07] p-4 dark:border-white/[0.10]">
+                  <p class="text-[13px] font-medium">MCP / API 令牌</p>
+                  <p class="mt-1 text-[12px] text-[#6e6e73] dark:text-[#98989d]">
+                    给子智能体或脚本用，请求头带 Authorization: Bearer；令牌只显示一次
+                  </p>
+                  <div class="mt-3 flex flex-wrap items-center gap-2">
+                    <Input v-model="tokenName" class="max-w-[240px]" placeholder="令牌名称，例如 MCP" />
+                    <Button size="sm" :disabled="accountBusy" @click="createToken">生成令牌</Button>
+                  </div>
+                  <pre v-if="createdToken" class="mt-3 overflow-x-auto rounded-[10px] bg-black/[0.05] px-3 py-2 text-[12px] dark:bg-white/[0.08]">{{ createdToken }}</pre>
+                  <ul v-if="tokens.length" class="mt-3 divide-y divide-black/[0.06] text-[12px] dark:divide-white/[0.08]">
+                    <li v-for="token in tokens" :key="token.id" class="flex items-center justify-between gap-3 py-2">
+                      <span>
+                        {{ token.name }}
+                        <span class="text-[#6e6e73] dark:text-[#98989d]">· 创建 {{ formatDay(token.createdAt) }} · 最近 {{ formatDay(token.lastUsedAt) }}</span>
+                      </span>
+                      <button type="button" class="text-[#D70015] hover:underline dark:text-[#FF6961]" @click="removeToken(token.id)">吊销</button>
+                    </li>
+                  </ul>
+                  <p v-else class="mt-3 text-[12px] text-[#6e6e73] dark:text-[#98989d]">还没有令牌</p>
+                </div>
+              </section>
+
+              <section v-else-if="key === 'backup'" class="mb-4">
                 <h3 class="mb-3 text-[16px] font-semibold">数据备份</h3>
                 <BackupView @unauthorized="emit('unauthorized')" />
               </section>

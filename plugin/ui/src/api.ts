@@ -513,3 +513,75 @@ export async function aiImport(text: string, project?: string | null): Promise<A
   }
   return response.json() as Promise<AiImportResponse>
 }
+
+export interface AuthUser {
+  username: string
+  displayName: string
+  role: 'admin' | 'member'
+  legacy: boolean
+}
+
+export interface ApiTokenRow {
+  id: string
+  name: string
+  createdAt: string
+  lastUsedAt: string | null
+}
+
+async function authRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers)
+  headers.set('Accept', 'application/json')
+  if (init.body != null) headers.set('Content-Type', 'application/json')
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    credentials: 'same-origin',
+    headers
+  })
+  if (!response.ok) {
+    let message = `请求失败（HTTP ${response.status}）`
+    let code = `HTTP_${response.status}`
+    try {
+      const body = await response.json()
+      if (body?.error?.message) message = body.error.message
+      if (body?.error?.code) code = body.error.code
+    } catch {
+      // 不是 JSON 就保留状态码提示
+    }
+    throw new ApiError(response.status, code, message)
+  }
+  if (response.status === 204) return undefined as T
+  return response.json() as Promise<T>
+}
+
+export function getAuthMe(): Promise<AuthUser> {
+  return authRequest('/auth/me')
+}
+
+export function updateProfile(displayName: string): Promise<AuthUser> {
+  return authRequest('/auth/profile', {
+    method: 'PATCH',
+    body: JSON.stringify({ displayName })
+  })
+}
+
+export function changePassword(oldPassword: string, newPassword: string): Promise<void> {
+  return authRequest('/auth/password', {
+    method: 'POST',
+    body: JSON.stringify({ oldPassword, newPassword })
+  })
+}
+
+export function listApiTokens(): Promise<ApiTokenRow[]> {
+  return authRequest('/auth/tokens')
+}
+
+export function createApiToken(name: string): Promise<ApiTokenRow & { token: string }> {
+  return authRequest('/auth/tokens', {
+    method: 'POST',
+    body: JSON.stringify({ name })
+  })
+}
+
+export function revokeApiToken(id: string): Promise<void> {
+  return authRequest(`/auth/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
