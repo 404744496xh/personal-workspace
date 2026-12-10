@@ -1,11 +1,22 @@
+# Gradle
 .gradle/
-build/
-workplace/
+**/build/
+
+# Node
+**/node_modules/
+**/dist/
+**/public/vditor/
+
+# Python
+server/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# IDE
 .idea/
 *.iml
-ui/node_modules/
-ui/build/
-ui/dist/
-ui/public/vditor/
 
+# 本地密钥
 /.token
