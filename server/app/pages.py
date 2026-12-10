@@ -31,7 +31,13 @@ def _is_authorized(request: Request) -> bool:
 
 
 def _login_page(next_path: str, error: str = "") -> str:
-    error_html = f'<p class="error">{error}</p>' if error else ""
+    error_html = (
+        f'<p class="error" role="alert"><svg viewBox="0 0 20 20" aria-hidden="true">'
+        f'<path d="M10 2.5a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15Zm0 3.8a1 1 0 0 0-1 1v3.2a1 1 0 1 0 2 0V7.3a1 1 0 0 0-1-1Zm0 7.6a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2Z"/>'
+        f"</svg>{error}</p>"
+        if error
+        else ""
+    )
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -39,37 +45,234 @@ def _login_page(next_path: str, error: str = "") -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>登录 · 个人工作台</title>
   <style>
-    :root {{ color-scheme: light dark; }}
-    body {{ margin: 0; min-height: 100vh; display: grid; place-items: center;
-      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-      background: #f5f5f4; color: #1c1917; }}
-    main {{ width: min(360px, 90vw); padding: 32px; border-radius: 16px;
-      background: #fff; box-shadow: 0 8px 30px rgb(0 0 0 / 8%); }}
-    h1 {{ margin: 0 0 8px; font-size: 20px; }}
-    p {{ margin: 0 0 20px; color: #78716c; font-size: 14px; }}
-    input {{ width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 15px;
-      border: 1px solid #d6d3d1; border-radius: 10px; background: transparent; color: inherit; }}
-    button {{ margin-top: 16px; width: 100%; padding: 10px 12px; font-size: 15px;
-      border: 0; border-radius: 10px; background: #2563eb; color: #fff; cursor: pointer; }}
-    .error {{ color: #dc2626; }}
+    :root {{
+      color-scheme: light dark;
+      --bg: #f6f6f4;
+      --glow-1: rgb(59 130 246 / 0.20);
+      --glow-2: rgb(168 85 247 / 0.16);
+      --card: rgb(255 255 255 / 0.82);
+      --card-border: rgb(0 0 0 / 0.07);
+      --text: #17171a;
+      --muted: #6f6f78;
+      --field: rgb(255 255 255 / 0.75);
+      --field-border: rgb(0 0 0 / 0.10);
+      --ring: rgb(37 99 235 / 0.22);
+      --accent: #2563eb;
+      --accent-2: #7c3aed;
+      --danger: #dc2626;
+      --shadow: 0 24px 60px -20px rgb(23 23 26 / 0.25);
+    }}
     @media (prefers-color-scheme: dark) {{
-      body {{ background: #0b0b0c; color: #f5f5f4; }}
-      main {{ background: #151517; }}
-      input {{ border-color: #333; }}
+      :root {{
+        --bg: #09090b;
+        --glow-1: rgb(59 130 246 / 0.22);
+        --glow-2: rgb(168 85 247 / 0.18);
+        --card: rgb(20 20 23 / 0.78);
+        --card-border: rgb(255 255 255 / 0.08);
+        --text: #f4f4f5;
+        --muted: #a1a1aa;
+        --field: rgb(255 255 255 / 0.04);
+        --field-border: rgb(255 255 255 / 0.12);
+        --ring: rgb(96 165 250 / 0.28);
+        --accent: #3b82f6;
+        --accent-2: #8b5cf6;
+        --danger: #f87171;
+        --shadow: 0 30px 70px -24px rgb(0 0 0 / 0.8);
+      }}
+    }}
+    * {{ box-sizing: border-box; }}
+    html, body {{ height: 100%; }}
+    body {{
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+        "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }}
+    /* 背景光斑 + 细网格，避免纯色发空 */
+    body::before,
+    body::after {{
+      content: "";
+      position: fixed;
+      border-radius: 999px;
+      filter: blur(10px);
+      pointer-events: none;
+    }}
+    body::before {{
+      width: 520px; height: 520px; left: -140px; top: -160px;
+      background: radial-gradient(circle, var(--glow-1), transparent 68%);
+    }}
+    body::after {{
+      width: 560px; height: 560px; right: -180px; bottom: -200px;
+      background: radial-gradient(circle, var(--glow-2), transparent 68%);
+    }}
+    .grid {{
+      position: fixed; inset: 0; pointer-events: none;
+      background-image:
+        linear-gradient(to right, rgb(0 0 0 / 0.035) 1px, transparent 1px),
+        linear-gradient(to bottom, rgb(0 0 0 / 0.035) 1px, transparent 1px);
+      background-size: 56px 56px;
+      mask-image: radial-gradient(circle at 50% 45%, black, transparent 72%);
+    }}
+    @media (prefers-color-scheme: dark) {{
+      .grid {{
+        background-image:
+          linear-gradient(to right, rgb(255 255 255 / 0.04) 1px, transparent 1px),
+          linear-gradient(to bottom, rgb(255 255 255 / 0.04) 1px, transparent 1px);
+      }}
+    }}
+    main {{
+      position: relative;
+      width: min(392px, 100%);
+      padding: 36px 32px 30px;
+      border-radius: 24px;
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px) saturate(1.2);
+      animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }}
+    @keyframes rise {{
+      from {{ opacity: 0; transform: translateY(14px) scale(0.99); }}
+      to {{ opacity: 1; transform: none; }}
+    }}
+    @media (prefers-reduced-motion: reduce) {{
+      main {{ animation: none; }}
+    }}
+    .brand {{ display: flex; align-items: center; gap: 12px; margin-bottom: 26px; }}
+    .mark {{
+      width: 44px; height: 44px; border-radius: 13px; flex: none;
+      display: grid; place-items: center;
+      background: linear-gradient(140deg, var(--accent), var(--accent-2));
+      box-shadow: 0 10px 24px -8px rgb(37 99 235 / 0.55);
+    }}
+    .mark svg {{ width: 22px; height: 22px; fill: #fff; }}
+    .brand-text {{ line-height: 1.2; }}
+    .brand-text strong {{ display: block; font-size: 15px; letter-spacing: 0.01em; }}
+    .brand-text span {{
+      font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted);
+    }}
+    h1 {{ margin: 0 0 8px; font-size: 24px; letter-spacing: -0.02em; }}
+    .sub {{ margin: 0 0 26px; font-size: 14px; line-height: 1.6; color: var(--muted); }}
+    label {{ display: block; font-size: 13px; font-weight: 600; margin-bottom: 8px; }}
+    .field {{ position: relative; }}
+    .field input {{
+      width: 100%;
+      height: 46px;
+      padding: 0 46px 0 14px;
+      font-size: 15px;
+      color: var(--text);
+      background: var(--field);
+      border: 1px solid var(--field-border);
+      border-radius: 12px;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+    }}
+    .field input::placeholder {{ color: var(--muted); opacity: 0.75; }}
+    .field input:focus {{
+      border-color: var(--accent);
+      box-shadow: 0 0 0 4px var(--ring);
+      background: transparent;
+    }}
+    .toggle {{
+      position: absolute; right: 6px; top: 6px;
+      width: 34px; height: 34px;
+      display: grid; place-items: center;
+      border: 0; border-radius: 9px;
+      background: transparent; color: var(--muted); cursor: pointer;
+    }}
+    .toggle:hover {{ background: rgb(127 127 127 / 0.12); color: var(--text); }}
+    .toggle svg {{ width: 18px; height: 18px; fill: currentColor; }}
+    button.submit {{
+      margin-top: 20px;
+      width: 100%; height: 46px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      border: 0; border-radius: 12px;
+      font-size: 15px; font-weight: 600; color: #fff;
+      background: linear-gradient(120deg, var(--accent), var(--accent-2));
+      box-shadow: 0 14px 30px -14px rgb(37 99 235 / 0.65);
+      cursor: pointer;
+      transition: transform 0.15s, box-shadow 0.15s, filter 0.15s;
+    }}
+    button.submit:hover {{ transform: translateY(-1px); filter: brightness(1.05); }}
+    button.submit:active {{ transform: translateY(0); }}
+    button.submit:focus-visible {{ outline: none; box-shadow: 0 0 0 4px var(--ring); }}
+    button.submit svg {{ width: 17px; height: 17px; fill: currentColor; }}
+    .error {{
+      display: flex; align-items: center; gap: 8px;
+      margin: 0 0 18px; padding: 10px 12px;
+      font-size: 13px; color: var(--danger);
+      background: rgb(220 38 38 / 0.08);
+      border: 1px solid rgb(220 38 38 / 0.18);
+      border-radius: 10px;
+    }}
+    .error svg {{ width: 16px; height: 16px; flex: none; fill: currentColor; }}
+    footer {{
+      margin-top: 24px; padding-top: 18px;
+      border-top: 1px solid var(--card-border);
+      display: flex; align-items: center; gap: 7px;
+      font-size: 12px; color: var(--muted);
+    }}
+    footer .dot {{
+      width: 6px; height: 6px; border-radius: 50%;
+      background: #22c55e; box-shadow: 0 0 0 3px rgb(34 197 94 / 0.18);
+    }}
+    @media (max-width: 420px) {{
+      main {{ padding: 28px 22px 24px; border-radius: 20px; }}
+      h1 {{ font-size: 21px; }}
     }}
   </style>
 </head>
 <body>
+  <div class="grid"></div>
   <main>
-    <h1>个人工作台</h1>
-    <p>输入访问令牌继续</p>
+    <div class="brand">
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h6v6h-6v-6z"/></svg>
+      </div>
+      <div class="brand-text">
+        <strong>个人工作台</strong>
+        <span>Workspace</span>
+      </div>
+    </div>
+
+    <h1>欢迎回来</h1>
+    <p class="sub">输入访问令牌，继续管理你的待办、项目与文档。</p>
     {error_html}
-    <form method="post" action="/login">
-      <input type="password" name="token" autofocus autocomplete="current-password" placeholder="访问令牌" />
+
+    <form method="post" action="/login" autocomplete="on">
+      <label for="token">访问令牌</label>
+      <div class="field">
+        <input id="token" type="password" name="token" autofocus required
+               autocomplete="current-password" placeholder="输入访问令牌" />
+        <button class="toggle" type="button" id="toggle" aria-label="显示令牌">
+          <svg viewBox="0 0 24 24"><path d="M12 5c-5 0-9 4.5-10 7 1 2.5 5 7 10 7s9-4.5 10-7c-1-2.5-5-7-10-7Zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9Zm0-2.2a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6Z"/></svg>
+        </button>
+      </div>
       <input type="hidden" name="next" value="{next_path}" />
-      <button type="submit">进入</button>
+      <button class="submit" type="submit">
+        进入工作台
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.2 5.3a1 1 0 0 1 1.4 0l6 6a1 1 0 0 1 0 1.4l-6 6a1 1 0 0 1-1.4-1.4L17.6 13H4a1 1 0 1 1 0-2h13.6l-4.4-4.3a1 1 0 0 1 0-1.4Z"/></svg>
+      </button>
     </form>
+
+    <footer><span class="dot"></span>数据保存在你自己的服务器</footer>
   </main>
+  <script>
+    const input = document.getElementById('token');
+    const toggle = document.getElementById('toggle');
+    toggle.addEventListener('click', () => {{
+      const visible = input.type === 'text';
+      input.type = visible ? 'password' : 'text';
+      toggle.setAttribute('aria-label', visible ? '显示令牌' : '隐藏令牌');
+      input.focus();
+    }});
+  </script>
 </body>
 </html>"""
 
