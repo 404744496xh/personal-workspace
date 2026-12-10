@@ -326,3 +326,118 @@ async def test_replace_import_does_not_touch_other_users(app, client):
             await session.scalars(select(Project).where(Project.owner == OTHER))
         ).all()
     assert len(remaining) == 1
+
+
+# ---------------------------------------------------------------- 管理后台
+
+def _client(app, **kwargs):
+    from httpx import ASGITransport, AsyncClient
+
+    return AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", **kwargs
+    )
+
+
+async def test_admin_requires_admin_role(app):
+    async with _client(app) as admin:
+        # 先注册管理员，再注册一个普通成员
+        await admin.post(
+            f"{PREFIX}/auth/register",
+            json={"username": "bossuser", "password": "secret12345"},
+        )
+        assert (await admin.get("/admin/api/users")).status_code == 200
+
+        async with _client(app) as visitor:
+            await visitor.post(
+                f"{PREFIX}/auth/register",
+                json={"username": "plainuser", "password": "secret12345"},
+            )
+            assert (await visitor.get("/admin/api/users")).status_code == 403
+
+
+async def test_admin_user_management(app):
+    async with _client(app) as admin:
+        await admin.post(
+            f"{PREFIX}/auth/register",
+            json={"username": "rootuser", "password": "secret12345"},
+        )
+        created = await admin.post(
+            "/admin/api/users",
+            json={"username": "worker", "password": "workerpass1", "role": "member"},
+        )
+        assert created.status_code == 200
+        user_id = created.json()["id"]
+
+        rows = (await admin.get("/admin/api/users")).json()
+        assert {row["username"] for row in rows} == {"rootuser", "worker"}
+
+        # 重置密码后旧密码失效
+        assert (
+            await admin.post(
+                f"/admin/api/users/{user_id}/reset-password",
+                json={"password": "newpass2026"},
+            )
+        ).status_code == 204
+        async with _client(app) as worker:
+            assert (
+                await worker.post(
+                    f"{PREFIX}/auth/login",
+                    json={"username": "worker", "password": "workerpass1"},
+                )
+            ).status_code == 401
+            assert (
+                await worker.post(
+                    f"{PREFIX}/auth/login",
+                    json={"username": "worker", "password": "newpass2026"},
+                )
+            ).status_code == 200
+
+        # 停用后无法登录
+        await admin.patch(f"/admin/api/users/{user_id}", json={"disabled": True})
+        async with _client(app) as worker:
+            disabled_login = await worker.post(
+                f"{PREFIX}/auth/login",
+                json={"username": "worker", "password": "newpass2026"},
+            )
+            assert disabled_login.status_code == 403
+            assert disabled_login.json()["error"]["code"] == "ACCOUNT_DISABLED"
+
+        # 不能停用自己
+        me = (await admin.get(f"{PREFIX}/auth/me")).json()
+        async with app.state.db.sessionmaker() as session:
+            from sqlalchemy import select
+
+            from app.models.user import User
+
+            root = await session.scalar(select(User).where(User.username == "rootuser"))
+        assert me["role"] == "admin"
+        assert (
+            await admin.patch(
+                f"/admin/api/users/{root.id}", json={"disabled": True}
+            )
+        ).status_code == 400
+
+
+async def test_admin_logs_and_call(app):
+    async with _client(app) as admin:
+        await admin.post(
+            f"{PREFIX}/auth/register",
+            json={"username": "logadmin", "password": "secret12345"},
+        )
+        await admin.post(f"{PREFIX}/projects", json={"title": "日志项目"})
+
+        logs = (await admin.get("/admin/api/logs")).json()
+        assert logs["stats"]["total"] >= 1
+        assert any(item["path"] == f"{PREFIX}/projects" for item in logs["items"])
+
+        called = await admin.post(
+            "/admin/api/call",
+            json={"method": "GET", "path": f"{PREFIX}/projects"},
+        )
+        assert called.status_code == 200
+        assert "日志项目" in called.json()["body"]
+
+        blocked = await admin.post(
+            "/admin/api/call", json={"method": "GET", "path": "http://example.com"}
+        )
+        assert blocked.status_code == 400

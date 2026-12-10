@@ -51,6 +51,7 @@ async def current_identity(
         if settings.workspace_token and secrets.compare_digest(
             bearer, settings.workspace_token
         ):
+            request.state.username = settings.workspace_owner
             return Identity(
                 username=settings.workspace_owner,
                 display_name=settings.workspace_owner,
@@ -59,6 +60,7 @@ async def current_identity(
             )
         user = await auth.resolve_api_token(session, bearer)
         if user is not None:
+            request.state.username = user.username
             return Identity(
                 username=user.username,
                 display_name=user.display_name,
@@ -71,6 +73,7 @@ async def current_identity(
         if settings.workspace_token and secrets.compare_digest(
             cookie, settings.workspace_token
         ):
+            request.state.username = settings.workspace_owner
             return Identity(
                 username=settings.workspace_owner,
                 display_name=settings.workspace_owner,
@@ -79,6 +82,7 @@ async def current_identity(
             )
         user = await auth.resolve_session(session, cookie)
         if user is not None:
+            request.state.username = user.username
             return Identity(
                 username=user.username,
                 display_name=user.display_name,

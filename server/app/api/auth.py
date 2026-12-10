@@ -27,6 +27,10 @@ class LoginRequest(ApiModel):
     password: str
 
 
+class ProfileRequest(ApiModel):
+    display_name: str = Field(default="", max_length=64)
+
+
 class PasswordRequest(ApiModel):
     old_password: str
     new_password: str
@@ -141,6 +145,17 @@ async def me(identity: Identity = Depends(current_identity)) -> UserView:
         role=identity.role,
         legacy=identity.is_legacy,
     )
+
+
+@router.patch("/profile", response_model=UserView)
+async def update_profile(
+    payload: ProfileRequest,
+    user: User = Depends(_require_user),
+    session: AsyncSession = Depends(get_session),
+) -> UserView:
+    user.display_name = payload.display_name.strip()[:64] or user.username
+    await session.commit()
+    return _view(user)
 
 
 @router.post("/password", status_code=204)

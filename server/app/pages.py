@@ -326,7 +326,7 @@ def _workspace_page(username: str, display_name: str, shortcuts: dict[str, str])
 </html>"""
 
 
-async def _resolve_user(request: Request):
+async def resolve_user(request: Request):
     """按 Cookie 解析当前登录用户；兼容旧的单令牌 Cookie。"""
     raw = request.cookies.get(SESSION_COOKIE) or request.cookies.get("workspace_token")
     if not raw:
@@ -367,7 +367,7 @@ async def index() -> RedirectResponse:
 
 @router.get("/workspace", response_class=HTMLResponse, include_in_schema=False)
 async def workspace(request: Request) -> HTMLResponse:
-    user = await _resolve_user(request)
+    user = await resolve_user(request)
     if user is None:
         return RedirectResponse("/login?next=/workspace", status_code=302)
     shortcuts = await _shortcuts(request, user.username)
@@ -376,7 +376,7 @@ async def workspace(request: Request) -> HTMLResponse:
 
 @router.get("/login", response_class=HTMLResponse, include_in_schema=False)
 async def login_form(request: Request, next: str = "/workspace") -> HTMLResponse:
-    user = await _resolve_user(request)
+    user = await resolve_user(request)
     if user is not None:
         return RedirectResponse("/workspace", status_code=302)
     return HTMLResponse(_login_page(next))

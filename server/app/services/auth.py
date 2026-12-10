@@ -190,6 +190,12 @@ async def logout(session: AsyncSession, raw: str | None) -> None:
     await session.commit()
 
 
+async def logout_all(session: AsyncSession, user: User) -> None:
+    """停用账号或重置密码时，让该用户所有会话立即失效。"""
+    await session.execute(delete(UserSession).where(UserSession.user_id == user.id))
+    await session.commit()
+
+
 async def change_password(
     session: AsyncSession, user: User, old_password: str, new_password: str
 ) -> None:
