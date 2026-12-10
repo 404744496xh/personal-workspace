@@ -42,7 +42,14 @@ uv run uvicorn app.main:app --reload
 
 打开 `http://127.0.0.1:8765/workspace` 进入工作台，`/docs` 查看接口。
 
-本机用 SQLite 快速跑：
+本地 PostgreSQL（推荐，和线上一致）：
+
+```bash
+createdb -U postgres workspace
+DATABASE_URL=postgresql+asyncpg://postgres@127.0.0.1:5432/workspace uv run alembic upgrade head
+```
+
+本机没有 PostgreSQL 时也可以用 SQLite 快速跑：
 
 ```bash
 DATABASE_URL=sqlite+aiosqlite:///./dev.db WORKSPACE_TOKEN=dev-token AUTO_REPORT_ENABLED=false uv run alembic upgrade head
