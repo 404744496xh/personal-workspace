@@ -1,4 +1,4 @@
-import type { Recurrence } from './types'
+import type { Recurrence, Todo } from './types'
 
 export const RECURRENCE_OPTIONS: { value: Recurrence; label: string }[] = [
   { value: 'NONE', label: '不重复' },
@@ -10,4 +10,8 @@ export const RECURRENCE_OPTIONS: { value: Recurrence; label: string }[] = [
 
 export function recurrenceLabel(value: Recurrence | null | undefined): string {
   return RECURRENCE_OPTIONS.find((option) => option.value === value)?.label ?? ''
+}
+
+export function isRecurring(todo: Pick<Todo, 'recurrence'>): boolean {
+  return Boolean(todo.recurrence && todo.recurrence !== 'NONE')
 }

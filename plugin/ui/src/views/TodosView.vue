@@ -24,7 +24,8 @@ import { addDays, copyText, formatDate, formatDateTime, messageOf, priorityLabel
 import { takeSearchTarget, takeTodosTarget } from '../searchTarget'
 import type { DueFilter, NotesTarget } from '../searchTarget'
 import { isUrgent } from '../urgency'
-import { recurrenceLabel } from '../recurrence'
+import { isRecurring, recurrenceLabel } from '../recurrence'
+import { compareAttention } from '../todoOrder'
 import TodoForm from '../components/TodoForm.vue'
 import QuickAddTodo from '../components/QuickAddTodo.vue'
 import TodoRow from '../components/TodoRow.vue'
@@ -45,7 +46,7 @@ import SearchSelect from '../components/ui/SearchSelect.vue'
 
 type StatusFilter = 'ALL' | 'OPEN' | 'DONE' | 'DISMISSED'
 type SourceFilter = 'ALL' | 'USER' | 'AGENT'
-type SortField = 'created' | 'completed' | 'due' | 'priority'
+type SortField = 'attention' | 'created' | 'completed' | 'due' | 'priority'
 type SortDirection = 'desc' | 'asc'
 type TodoViewMode = 'grouped' | 'flat'
 
@@ -195,7 +196,7 @@ const newModuleName = ref('')
 const savingModule = ref(false)
 const moduleError = ref('')
 
-const sortField = ref<SortField>(status.value === 'DONE' ? 'completed' : 'created')
+const sortField = ref<SortField>(status.value === 'DONE' ? 'completed' : 'attention')
 const viewMode = ref<TodoViewMode>(
   localStorage.getItem(VIEW_MODE_KEY) === 'flat' ? 'flat' : 'grouped')
 const sortDir = ref<SortDirection>('desc')
@@ -204,6 +205,7 @@ const sortMenuRef = ref<HTMLElement | null>(null)
 const moreOpen = ref(false)
 const moreMenuRef = ref<HTMLElement | null>(null)
 const SORT_OPTIONS: { value: SortField; label: string }[] = [
+  { value: 'attention', label: '到期优先' },
   { value: 'created', label: '创建时间' },
   { value: 'completed', label: '完成时间' },
   { value: 'due', label: '截止时间' },
@@ -364,6 +366,7 @@ const sortFieldLabel = computed(
   () => SORT_OPTIONS.find((option) => option.value === sortField.value)?.label ?? '创建时间')
 const sortDirectionLabel = computed(() => {
   const desc = sortDir.value === 'desc'
+  if (sortField.value === 'attention') return '固定'
   if (sortField.value === 'priority') return desc ? '高→低' : '低→高'
   if (sortField.value === 'due') return desc ? '截止晚→早' : '截止早→晚'
   return desc ? '新→旧' : '旧→新'
@@ -557,8 +560,8 @@ watch(activeProject, () => {
 
 watch(status, (value) => {
   anyStatus.value = false
-  if (value === 'DONE' && sortField.value === 'created') sortField.value = 'completed'
-  else if (value === 'OPEN' && sortField.value === 'completed') sortField.value = 'created'
+  if (value === 'DONE' && sortField.value !== 'completed') sortField.value = 'completed'
+  else if (value !== 'DONE' && sortField.value === 'completed') sortField.value = 'attention'
 })
 
 // 选“完成时间”排序时，当前状态若看不到已完成（未完成 / 不用处理）就自动切到已完成
@@ -797,6 +800,9 @@ function matchesFinishedRange(todo: Todo): boolean {
 const PRIORITY_RANK: Record<Priority, number> = { HIGH: 3, MEDIUM: 2, LOW: 1 }
 
 function sortTodos(list: Todo[]): Todo[] {
+  if (sortField.value === 'attention') {
+    return [...list].sort((a, b) => compareAttention(a, b))
+  }
   const direction = sortDir.value === 'desc' ? -1 : 1
   const keyOf = (todo: Todo): string | null => {
     if (sortField.value === 'created') return todo.createdAt
@@ -1572,7 +1578,7 @@ function openTodoMenu(event: MouseEvent, todo: Todo): void {
       disabled,
       onSelect: () => void togglePin(todo)
     },
-    ...(todo.recurrence && todo.recurrence !== 'NONE'
+    ...(isRecurring(todo)
       ? [{
           label: '停止重复',
           icon: 'refresh' as const,
@@ -2555,7 +2561,8 @@ onUnmounted(() => {
       >
         <button
           type="button"
-          class="flex items-center gap-1 whitespace-nowrap rounded-l-full pl-3.5 pr-1.5 text-[13px] text-[#1d1d1f] transition-colors duration-150 hover:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/25 dark:text-[#f5f5f7] dark:hover:bg-white/[0.06]"
+          class="flex items-center gap-1 whitespace-nowrap text-[13px] text-[#1d1d1f] transition-colors duration-150 hover:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/25 dark:text-[#f5f5f7] dark:hover:bg-white/[0.06]"
+          :class="sortField === 'attention' ? 'rounded-full px-3.5' : 'rounded-l-full pl-3.5 pr-1.5'"
           :aria-expanded="sortOpen"
           aria-haspopup="menu"
           :aria-label="`排序字段：${sortFieldLabel}`"
@@ -2573,8 +2580,13 @@ onUnmounted(() => {
             />
           </svg>
         </button>
-        <span class="my-2.5 w-px shrink-0 bg-black/[0.08] dark:bg-white/10" aria-hidden="true"></span>
+        <span
+          v-if="sortField !== 'attention'"
+          class="my-2.5 w-px shrink-0 bg-black/[0.08] dark:bg-white/10"
+          aria-hidden="true"
+        ></span>
         <button
+          v-if="sortField !== 'attention'"
           type="button"
           class="ws-sort-dir flex w-11 items-center justify-center rounded-r-full text-[#6e6e73] transition-colors duration-150 hover:bg-black/[0.04] hover:text-[#1d1d1f] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/25 dark:text-[#98989d] dark:hover:bg-white/[0.06] dark:hover:text-[#f5f5f7]"
           :aria-label="`排序方向：${sortDirectionLabel}（点击切换）`"

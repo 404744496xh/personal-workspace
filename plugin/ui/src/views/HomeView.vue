@@ -6,6 +6,7 @@ import type { Project, Todo } from '../types'
 import type { NotesTarget, TodosTarget } from '../searchTarget'
 import { copyText, formatDate, messageOf, todayString } from '../utils'
 import { useToast } from '../lib/toast'
+import { compareAttention } from '../todoOrder'
 import TodoOverview from '../components/TodoOverview.vue'
 import TodoStats from '../components/TodoStats.vue'
 import Toast from '../components/Toast.vue'
@@ -77,8 +78,7 @@ const { menu: contextMenu, open: openContextMenu } = useContextMenu()
 
 const openItems = computed(() => filteredItems.value
   .filter((todo) => !todo.completed && !todo.dismissed)
-  .sort((a, b) => Number(b.pinned) - Number(a.pinned)
-    || (b.createdAt ?? '').localeCompare(a.createdAt ?? '')))
+  .sort((a, b) => compareAttention(a, b)))
 const inProgress = computed(() => openItems.value.slice(0, ACTIVE_SIZE))
 
 function addDays(key: string, days: number): string {
@@ -110,6 +110,21 @@ const dueTotal = computed(() =>
   dueGroups.value.overdue.length + dueGroups.value.dueToday.length + dueGroups.value.soon.length)
 const nextDue = computed(() =>
   dueGroups.value.overdue[0] ?? dueGroups.value.dueToday[0] ?? dueGroups.value.soon[0] ?? null)
+
+function overdueDays(todo: Todo): number {
+  if (!todo.dueDate) return 0
+  const due = new Date(`${todo.dueDate}T00:00:00`).getTime()
+  const current = new Date(`${todayString()}T00:00:00`).getTime()
+  return Math.max(0, Math.round((current - due) / 86400000))
+}
+
+function dueClass(todo: Todo): string {
+  if (!todo.dueDate) return ''
+  const current = todayString()
+  if (todo.dueDate < current) return 'text-[#FF3B30]'
+  if (todo.dueDate === current) return 'text-[#FF9500] dark:text-[#FF9F0A]'
+  return ''
+}
 
 function openDue(due: 'overdue' | 'today' | 'soon'): void {
   emit('openTodos', { status: 'OPEN', due })
@@ -328,7 +343,7 @@ onMounted(load)
         <span
           class="rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[#6e6e73] dark:bg-white/[0.08] dark:text-[#98989d]"
         >{{ openItems.length }}</span>
-        <span class="text-[11px] text-[#6e6e73] dark:text-[#98989d]">最新创建在前，勾选即完成</span>
+        <span class="text-[11px] text-[#6e6e73] dark:text-[#98989d]">逾期/今天优先，勾选即完成</span>
         <Button
           variant="ghost"
           size="sm"
@@ -361,7 +376,11 @@ onMounted(load)
           <span class="block truncate text-[14px] text-[#1d1d1f] dark:text-[#f5f5f7]">{{ todo.title }}</span>
           <span class="mt-0.5 block truncate text-[11px] tabular-nums text-[#6e6e73] dark:text-[#98989d]">
             {{ projectLabel(todo) }}<template v-if="moduleOf(todo)"> / {{ moduleOf(todo) }}</template><template
-              v-if="todo.createdAt"
+              v-if="todo.dueDate"
+            > · <span :class="dueClass(todo)">截止 {{ todo.dueDate }}<template
+                v-if="overdueDays(todo)"
+              > · 逾期 {{ overdueDays(todo) }} 天</template></span></template><template
+              v-else-if="todo.createdAt"
             > · 创建于 {{ formatDate(todo.createdAt) }}</template>
           </span>
         </button>
@@ -369,7 +388,7 @@ onMounted(load)
       <p
         v-if="openItems.length > inProgress.length"
         class="px-3 pb-1 pt-1 text-[11px] text-[#6e6e73] dark:text-[#98989d]"
-      >仅显示最新创建的 {{ inProgress.length }} 条，其余 {{ openItems.length - inProgress.length }} 条在待办页</p>
+      >仅显示前 {{ inProgress.length }} 条，其余 {{ openItems.length - inProgress.length }} 条在待办页</p>
     </section>
 
     <TodoStats

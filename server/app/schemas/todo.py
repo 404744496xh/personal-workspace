@@ -21,6 +21,7 @@ class TodoView(ApiModel):
     dismissed_at: str | None = None
     pinned: bool
     recurrence: str
+    auto_generated: bool = False
     created_at: str | None = None
     source: str
 

@@ -57,6 +57,7 @@ def todo_view(todo: Todo) -> TodoView:
         dismissed_at=isoformat(todo.dismissed_at),
         pinned=bool(todo.pinned),
         recurrence=todo.recurrence or "NONE",
+        auto_generated=bool(todo.auto_generated),
         created_at=isoformat(todo.created_at),
         source=normalize_source(todo.source),
     )
