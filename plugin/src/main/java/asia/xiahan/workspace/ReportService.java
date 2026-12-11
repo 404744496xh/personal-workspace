@@ -106,11 +106,12 @@ public class ReportService {
                         var prompt = buildPrompt(view, start, end, reporter,
                             reportHeader(settings.reportGroupName(), view, start, end),
                             tuple.getT1(), tuple.getT2(), tuple.getT3());
-                        return reportTodoName(owner, view).flatMap(todoName ->
-                            ai.chat(owner, systemPrompt(requirementsFor(settings),
-                                    templateFor(view, settings)), prompt)
-                                .map(raw -> new ReportResponse(titleOf(view, start, end),
-                                    compose(raw), todoName)));
+                        var todoName = reportTodoName(tuple.getT1(), view,
+                            preferredTodo(settings, view));
+                        return ai.chat(owner, systemPrompt(requirementsFor(settings),
+                                templateFor(view, settings)), prompt)
+                            .map(raw -> new ReportResponse(titleOf(view, start, end),
+                                compose(raw), todoName));
                     })));
     }
 
@@ -186,19 +187,39 @@ public class ReportService {
         }
     }
 
-    // 生成报告时自动关联同名待办：周报 → 写周报，月报 → 写月报，年终总结 → 年终总结
-    private Mono<String> reportTodoName(String owner, String view) {
+    // 设置里选定的待办优先；留空或已删除时退回同名匹配（周报 → 写周报，月报 → 写月报…）
+    private static String reportTodoName(List<WorkspaceTodo> todos, String view,
+        String preferred) {
+        var preferredName = preferred == null ? "" : preferred.trim();
+        if (!preferredName.isEmpty()) {
+            for (var todo : todos) {
+                if (todo.getMetadata() != null
+                    && preferredName.equals(todo.getMetadata().getName())) {
+                    return preferredName;
+                }
+            }
+        }
         var candidates = switch (view) {
             case "month" -> List.of("写月报", "月报");
             case "year" -> List.of("年终总结", "写年终总结", "年终述职");
             default -> List.of("写周报", "周报");
         };
-        return dataAccess.listAllTodos(owner)
-            .filter(todo -> todo.getSpec() != null && todo.getMetadata() != null
-                && candidates.contains(todo.getSpec().getTitle()))
-            .next()
-            .map(todo -> todo.getMetadata().getName())
-            .defaultIfEmpty("");
+        for (var todo : todos) {
+            if (todo.getSpec() != null && todo.getMetadata() != null
+                && candidates.contains(todo.getSpec().getTitle())) {
+                return todo.getMetadata().getName();
+            }
+        }
+        return "";
+    }
+
+    private static String preferredTodo(WorkspaceSettingsView settings, String view) {
+        var value = switch (view) {
+            case "month" -> settings.autoMonthlyTodo();
+            case "year" -> settings.autoYearlyTodo();
+            default -> settings.autoWeeklyTodo();
+        };
+        return value == null ? "" : value.trim();
     }
 
     private static String titleOf(String view, LocalDate start, LocalDate end) {

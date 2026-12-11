@@ -247,16 +247,26 @@ const urgentCount = computed(() =>
 const filterProjects = computed(() => props.allProjects ?? props.projects)
 const allSelected = computed(() => props.selectedProjects == null)
 
-function isFilterSelected(name: string): boolean {
-  return props.selectedProjects == null || props.selectedProjects.includes(name)
+function isProjectActive(name: string): boolean {
+  return props.selectedProjects != null && props.selectedProjects.includes(name)
+}
+
+function projectLabelClass(name: string): string {
+  if (isProjectActive(name)) return 'text-[#1d1d1f] font-medium dark:text-[#f5f5f7]'
+  return allSelected.value
+    ? 'text-[#1d1d1f]/80 dark:text-[#f5f5f7]/70'
+    : 'text-[#8e8e93]'
 }
 
 function toggleFilter(name: string): void {
-  const universe = [...filterProjects.value.map((project) => project.name), '__none__']
-  const current = props.selectedProjects == null ? universe : [...props.selectedProjects]
-  const next = current.includes(name)
-    ? current.filter((item) => item !== name)
-    : [...current, name]
+  // 未筛选时等价于全部可见，第一次点击直接收敛为“只看这一项”
+  if (props.selectedProjects == null) {
+    emit('filterProjects', [name])
+    return
+  }
+  const next = props.selectedProjects.includes(name)
+    ? props.selectedProjects.filter((item) => item !== name)
+    : [...props.selectedProjects, name]
   emit('filterProjects', next)
 }
 
@@ -1112,38 +1122,29 @@ function openTodoDetail(todo: Todo): void {
               type="button"
               class="rounded-full px-1.5 py-0.5 text-[11px] font-medium text-[#007AFF] hover:bg-[#007AFF]/[0.08] dark:text-[#64B5FF]"
               @click="emit('filterProjects', null)"
-            >全选</button>
+            >全部</button>
           </div>
 
           <ul v-if="projectRows.length" class="mt-2 flex max-h-[190px] flex-col gap-1 overflow-y-auto pr-1">
             <li v-for="project in projectRows" :key="project.name">
-              <div class="group flex items-center gap-1 rounded-md px-1 transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]">
+              <div
+                class="group flex items-center gap-1 rounded-md px-1 transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                :class="isProjectActive(project.name) ? 'bg-black/[0.05] dark:bg-white/[0.08]' : ''"
+              >
                 <button
                   type="button"
                   class="ws-overview-project min-w-0 flex-1 py-1 text-left focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/25"
-                  :aria-label="isFilterSelected(project.name) ? `从概览中取消 ${project.title}` : `把 ${project.title} 加回概览`"
-                  :title="isFilterSelected(project.name) ? '点击取消选择' : '点击重新选择'"
+                  :aria-label="isProjectActive(project.name)
+                    ? `取消只看 ${project.title}`
+                    : (allSelected ? `只看 ${project.title}` : `把 ${project.title} 加回筛选`)"
+                  :title="isProjectActive(project.name)
+                    ? '点击取消这个项目的筛选'
+                    : (allSelected ? '点击只看这个项目' : '点击加回筛选')"
                   @contextmenu.prevent.stop="emit('projectContextmenu', $event, project)"
                   @click="toggleFilter(project.name)"
                 >
                   <span class="flex items-center gap-2 text-[11px]">
-                    <span
-                      class="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border transition-colors"
-                      :class="isFilterSelected(project.name)
-                        ? 'border-[#007AFF] bg-[#007AFF] text-white'
-                        : 'border-black/20 dark:border-white/25'"
-                      aria-hidden="true"
-                    >
-                      <svg v-if="isFilterSelected(project.name)" class="h-2.5 w-2.5" viewBox="0 0 10 10" fill="none">
-                        <path d="M2 5.2l2 2 4-4.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-                      </svg>
-                    </span>
-                    <span
-                      class="truncate"
-                      :class="isFilterSelected(project.name)
-                        ? 'text-[#1d1d1f]/80 dark:text-[#f5f5f7]/70'
-                        : 'text-[#8e8e93] dark:text-[#8e8e93]'"
-                    >{{ project.title }}</span>
+                    <span class="truncate" :class="projectLabelClass(project.name)">{{ project.title }}</span>
                     <span
                       class="ml-auto inline-flex shrink-0 items-center gap-1"
                       :class="projectStatusMeta(projectStatusOf(project)).text"
@@ -1175,20 +1176,16 @@ function openTodoDetail(todo: Todo): void {
           <button
             type="button"
             class="mt-1 flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-[11px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            :class="isProjectActive('__none__') ? 'bg-black/[0.05] dark:bg-white/[0.08]' : ''"
+            :aria-label="isProjectActive('__none__')
+              ? '取消只看未分类'
+              : (allSelected ? '只看未分类' : '把未分类加回筛选')"
+            :title="isProjectActive('__none__')
+              ? '点击取消未分类筛选'
+              : (allSelected ? '点击只看未分类' : '点击加回筛选')"
             @click="toggleFilter('__none__')"
           >
-            <span
-              class="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border transition-colors"
-              :class="isFilterSelected('__none__')
-                ? 'border-[#007AFF] bg-[#007AFF] text-white'
-                : 'border-black/20 dark:border-white/25'"
-              aria-hidden="true"
-            >
-              <svg v-if="isFilterSelected('__none__')" class="h-2.5 w-2.5" viewBox="0 0 10 10" fill="none">
-                <path d="M2 5.2l2 2 4-4.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </span>
-            <span :class="isFilterSelected('__none__') ? 'text-[#1d1d1f]/80 dark:text-[#f5f5f7]/70' : 'text-[#8e8e93]'">未分类</span>
+            <span class="truncate" :class="projectLabelClass('__none__')">未分类</span>
           </button>
         </div>
       </div>

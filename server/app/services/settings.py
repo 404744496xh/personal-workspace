@@ -75,13 +75,16 @@ def normalize(payload: WorkspaceSettingsRequest) -> WorkspaceSettingsView:
         auto_weekly_enabled=bool(payload.auto_weekly_enabled),
         auto_weekly_day=_int_value(payload.auto_weekly_day, 5, 1, 7),
         auto_weekly_time=_time(payload.auto_weekly_time),
+        auto_weekly_todo=_text(payload.auto_weekly_todo, 64),
         auto_monthly_enabled=bool(payload.auto_monthly_enabled),
         auto_monthly_day=_int_value(payload.auto_monthly_day, 0, 0, 31),
         auto_monthly_time=_time(payload.auto_monthly_time),
+        auto_monthly_todo=_text(payload.auto_monthly_todo, 64),
         auto_yearly_enabled=bool(payload.auto_yearly_enabled),
         auto_yearly_month=_int_value(payload.auto_yearly_month, 12, 1, 12),
         auto_yearly_day=_int_value(payload.auto_yearly_day, 31, 1, 31),
         auto_yearly_time=_time(payload.auto_yearly_time),
+        auto_yearly_todo=_text(payload.auto_yearly_todo, 64),
     )
 
 

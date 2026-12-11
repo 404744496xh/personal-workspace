@@ -6,23 +6,33 @@ import {
   createApiToken,
   getAuthMe,
   getReportDefaults,
+  getWorkspaceProfile,
   getWorkspaceSettings,
   listApiTokens,
+  listTodos,
   revokeApiToken,
+  saveHaloDisplayName,
   saveWorkspaceSettings,
   testAiConnection,
-  updateProfile
+  updateProfile,
+  uploadHaloAvatar
 } from '../api'
-import type { AiTestResult, WorkspaceSettings } from '../types'
+import type { AiTestResult, Todo, WorkspaceProfile, WorkspaceSettings } from '../types'
 import type { ApiTokenRow, AuthUser } from '../api'
 import { messageOf } from '../utils'
 import { useToast } from '../lib/toast'
 import Button from '../components/ui/Button.vue'
 import Input from '../components/ui/Input.vue'
+import SearchSelect from '../components/ui/SearchSelect.vue'
 import BackupView from './BackupView.vue'
 import Toast from '../components/Toast.vue'
 
-const emit = defineEmits<{ close: []; unauthorized: [] }>()
+const props = defineProps<{ initialCategory?: string }>()
+const emit = defineEmits<{
+  close: []
+  unauthorized: []
+  profileUpdated: [profile: WorkspaceProfile]
+}>()
 
 const EMPTY: WorkspaceSettings = {
   collapseShortcut: 'z+d+v',
@@ -40,16 +50,24 @@ const EMPTY: WorkspaceSettings = {
   autoWeeklyEnabled: false,
   autoWeeklyDay: 5,
   autoWeeklyTime: '18:00',
+  autoWeeklyTodo: '',
   autoMonthlyEnabled: false,
   autoMonthlyDay: 0,
   autoMonthlyTime: '18:00',
+  autoMonthlyTodo: '',
   autoYearlyEnabled: false,
   autoYearlyMonth: 12,
   autoYearlyDay: 31,
-  autoYearlyTime: '18:00'
+  autoYearlyTime: '18:00',
+  autoYearlyTodo: ''
 }
 
 type Category = 'shortcuts' | 'ai' | 'reports' | 'backup' | 'account'
+
+function isCategory(value?: string): value is Category {
+  return value === 'shortcuts' || value === 'ai' || value === 'reports'
+    || value === 'backup' || value === 'account'
+}
 
 const BASE_CATEGORIES: { key: Category; label: string; keywords: string }[] = [
   { key: 'shortcuts', label: '快捷键', keywords: '快捷键 折叠 新建待办 搜索 键盘 z+d+v n+t s+s' },
@@ -78,11 +96,19 @@ const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1)
 const DAYS = Array.from({ length: 31 }, (_, index) => index + 1)
 
 const form = ref<WorkspaceSettings>({ ...EMPTY })
+// 自动报告可选关联到具体待办；留空时沿用原来的同名待办自动匹配
+const todos = ref<Todo[]>([])
+const todoOptions = computed(() => [
+  { value: '', label: '自动匹配同名待办' },
+  ...[...todos.value]
+    .sort((left, right) => left.title.localeCompare(right.title, 'zh-CN'))
+    .map((todo) => ({ value: todo.name, label: todo.title }))
+])
 const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
 const keyword = ref('')
-const selected = ref<Category>('shortcuts')
+const selected = ref<Category>(isCategory(props.initialCategory) ? props.initialCategory : 'shortcuts')
 const testing = ref(false)
 const testResult = ref<AiTestResult | null>(null)
 const testError = ref('')
@@ -90,6 +116,10 @@ const { toast, show } = useToast()
 
 const showAccount = ref(false)
 const authUser = ref<AuthUser | null>(null)
+const haloProfile = ref<WorkspaceProfile | null>(null)
+const profileAvatar = ref('')
+const avatarBusy = ref(false)
+const avatarFailed = ref(false)
 const tokens = ref<ApiTokenRow[]>([])
 const accountError = ref('')
 const accountMessage = ref('')
@@ -122,6 +152,24 @@ function handleError(err: unknown): void {
 }
 
 async function loadAccount(): Promise<void> {
+  // 插件环境直接读 Halo 用户；独立服务没有这个接口，退回自己的账号接口
+  try {
+    const profile = await getWorkspaceProfile()
+    haloProfile.value = profile
+    authUser.value = {
+      username: profile.username,
+      displayName: profile.displayName,
+      role: 'member',
+      legacy: false
+    }
+    profileName.value = profile.displayName
+    profileAvatar.value = profile.avatar
+    avatarFailed.value = false
+    showAccount.value = true
+    return
+  } catch {
+    haloProfile.value = null
+  }
   try {
     const me = await getAuthMe()
     authUser.value = me
@@ -129,7 +177,7 @@ async function loadAccount(): Promise<void> {
     showAccount.value = true
     tokens.value = await listApiTokens()
   } catch {
-    // 插件环境没有这些接口，直接不显示账号分类
+    // 两边都不可用时隐藏账号分类
     showAccount.value = false
   }
 }
@@ -139,18 +187,60 @@ function accountMsg(text: string, ok = true): void {
   accountMessage.value = ok ? text : ''
 }
 
+function applyProfile(profile: WorkspaceProfile): void {
+  haloProfile.value = profile
+  profileName.value = profile.displayName
+  profileAvatar.value = profile.avatar
+  avatarFailed.value = false
+  emit('profileUpdated', profile)
+}
+
 async function saveProfile(): Promise<void> {
   if (accountBusy.value) return
   accountBusy.value = true
   try {
-    const me = await updateProfile(profileName.value)
-    authUser.value = me
-    profileName.value = me.displayName
-    accountMsg('显示名称已更新')
+    if (haloProfile.value) {
+      applyProfile(await saveHaloDisplayName(profileName.value))
+      accountMsg('已同步到 Halo 账号')
+    } else {
+      const me = await updateProfile(profileName.value)
+      authUser.value = me
+      profileName.value = me.displayName
+      accountMsg('显示名称已更新')
+    }
   } catch (err) {
     accountMsg(messageOf(err), false)
   } finally {
     accountBusy.value = false
+  }
+}
+
+async function onAvatarFile(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || !haloProfile.value || avatarBusy.value) return
+  avatarBusy.value = true
+  accountError.value = ''
+  const previous = profileAvatar.value
+  try {
+    await uploadHaloAvatar(file)
+    // Halo 的头像 URL 由后台 reconciler 回填，等 spec.avatar 变化后再刷新
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const profile = await getWorkspaceProfile()
+      if (profile.avatar && profile.avatar !== previous) {
+        applyProfile(profile)
+        accountMsg('头像已同步到 Halo 账号')
+        return
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 400))
+    }
+    applyProfile(await getWorkspaceProfile())
+    accountMsg('头像已上传，稍后会显示新头像')
+  } catch (err) {
+    accountMsg(messageOf(err), false)
+  } finally {
+    avatarBusy.value = false
   }
 }
 
@@ -203,11 +293,22 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const [settings, defaults] = await Promise.all([
+    const [settings, defaults, todoList] = await Promise.all([
       getWorkspaceSettings(),
-      getReportDefaults().catch(() => null)
+      getReportDefaults().catch(() => null),
+      listTodos({ size: 500 }).catch(() => null)
     ])
     form.value = settings
+    if (todoList) {
+      todos.value = todoList.items
+      // 拉到完整列表时，把已被删除的选定待办清空，和生成时退回同名匹配的行为保持一致
+      if (todoList.total <= todoList.items.length) {
+        const names = new Set(todoList.items.map((todo) => todo.name))
+        for (const key of ['autoWeeklyTodo', 'autoMonthlyTodo', 'autoYearlyTodo'] as const) {
+          if (form.value[key] && !names.has(form.value[key])) form.value[key] = ''
+        }
+      }
+    }
     if (defaults) {
       if (!form.value.reportRequirements.trim()) form.value.reportRequirements = defaults.requirements
       if (!form.value.weekTemplate.trim()) form.value.weekTemplate = defaults.weekTemplate
@@ -492,31 +593,57 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                 <div class="mt-5 rounded-[12px] bg-black/[0.03] p-3 dark:bg-white/[0.04]">
                   <h4 class="text-[13px] font-semibold">自动生成</h4>
                   <p class="mt-0.5 text-[11px] leading-relaxed text-[#8e8e93]">
-                    按服务器时区执行，日期和时间都可改；到点后当天内可补跑，生成后写入同标题报告文档。第一次使用需保存一次设置，定时任务才会记录执行账号。
+                    按服务器时区执行，日期和时间都可改；到点后当天内可补跑，生成后写入同标题报告文档。第一次使用需保存一次设置，定时任务才会记录执行账号。关联待办留空时沿用原来的同名待办自动匹配。
                   </p>
                   <div class="mt-3 flex flex-col gap-2">
-                    <label class="flex flex-wrap items-center gap-2 text-[12px]">
-                      <input v-model="form.autoWeeklyEnabled" type="checkbox" class="h-4 w-4 accent-[#007AFF]">
-                      <span class="w-[64px] font-medium">周报</span>
+                    <div class="flex flex-wrap items-center gap-2 text-[12px]">
+                      <label class="flex items-center gap-2">
+                        <input v-model="form.autoWeeklyEnabled" type="checkbox" class="h-4 w-4 accent-[#007AFF]">
+                        <span class="w-[64px] font-medium">周报</span>
+                      </label>
                       <span class="text-[#6e6e73] dark:text-[#98989d]">每周</span>
                       <select v-model.number="form.autoWeeklyDay" class="ws-time-input">
                         <option v-for="day in WEEKDAYS" :key="day.value" :value="day.value">{{ day.label }}</option>
                       </select>
                       <input v-model="form.autoWeeklyTime" type="time" class="ws-time-input">
-                    </label>
-                    <label class="flex flex-wrap items-center gap-2 text-[12px]">
-                      <input v-model="form.autoMonthlyEnabled" type="checkbox" class="h-4 w-4 accent-[#007AFF]">
-                      <span class="w-[64px] font-medium">月报</span>
+                      <span class="ml-auto flex items-center gap-1.5">
+                        <span class="text-[#6e6e73] dark:text-[#98989d]">关联待办</span>
+                        <SearchSelect
+                          v-model="form.autoWeeklyTodo"
+                          :options="todoOptions"
+                          placeholder="自动匹配同名待办"
+                          aria-label="周报关联待办"
+                          class="h-8 w-[200px]"
+                        />
+                      </span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 text-[12px]">
+                      <label class="flex items-center gap-2">
+                        <input v-model="form.autoMonthlyEnabled" type="checkbox" class="h-4 w-4 accent-[#007AFF]">
+                        <span class="w-[64px] font-medium">月报</span>
+                      </label>
                       <span class="text-[#6e6e73] dark:text-[#98989d]">每月</span>
                       <select v-model.number="form.autoMonthlyDay" class="ws-time-input">
                         <option :value="0">最后一天</option>
                         <option v-for="day in DAYS" :key="day" :value="day">{{ day }} 日</option>
                       </select>
                       <input v-model="form.autoMonthlyTime" type="time" class="ws-time-input">
-                    </label>
-                    <label class="flex flex-wrap items-center gap-2 text-[12px]">
-                      <input v-model="form.autoYearlyEnabled" type="checkbox" class="h-4 w-4 accent-[#007AFF]">
-                      <span class="w-[64px] font-medium">年终总结</span>
+                      <span class="ml-auto flex items-center gap-1.5">
+                        <span class="text-[#6e6e73] dark:text-[#98989d]">关联待办</span>
+                        <SearchSelect
+                          v-model="form.autoMonthlyTodo"
+                          :options="todoOptions"
+                          placeholder="自动匹配同名待办"
+                          aria-label="月报关联待办"
+                          class="h-8 w-[200px]"
+                        />
+                      </span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 text-[12px]">
+                      <label class="flex items-center gap-2">
+                        <input v-model="form.autoYearlyEnabled" type="checkbox" class="h-4 w-4 accent-[#007AFF]">
+                        <span class="w-[64px] font-medium">年终总结</span>
+                      </label>
                       <span class="text-[#6e6e73] dark:text-[#98989d]">每年</span>
                       <select v-model.number="form.autoYearlyMonth" class="ws-time-input">
                         <option v-for="month in MONTHS" :key="month" :value="month">{{ month }} 月</option>
@@ -525,7 +652,17 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                         <option v-for="day in DAYS" :key="day" :value="day">{{ day }} 日</option>
                       </select>
                       <input v-model="form.autoYearlyTime" type="time" class="ws-time-input">
-                    </label>
+                      <span class="ml-auto flex items-center gap-1.5">
+                        <span class="text-[#6e6e73] dark:text-[#98989d]">关联待办</span>
+                        <SearchSelect
+                          v-model="form.autoYearlyTodo"
+                          :options="todoOptions"
+                          placeholder="自动匹配同名待办"
+                          aria-label="年终总结关联待办"
+                          class="h-8 w-[200px]"
+                        />
+                      </span>
+                    </div>
                   </div>
                 </div>
               </section>
@@ -533,7 +670,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
               <section v-else-if="key === 'account'" class="mb-6">
                 <h3 class="text-[16px] font-semibold">账号</h3>
                 <p class="mt-1 text-[12px] leading-relaxed text-[#6e6e73] dark:text-[#98989d]">
-                  这里只影响你自己的账号，修改立即生效，不需要点右上角保存
+                  {{ haloProfile ? '头像和昵称直接读写 Halo 用户资料，修改立即同步' : '这里只影响你自己的账号，修改立即生效，不需要点右上角保存' }}
                 </p>
                 <p v-if="accountError" class="mt-3 rounded-[12px] bg-[#FF3B30]/10 px-3 py-2 text-[12px] text-[#D70015] dark:text-[#FF6961]">
                   {{ accountError }}
@@ -543,31 +680,64 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                 </p>
 
                 <div class="mt-4 rounded-[12px] border border-black/[0.07] p-4 dark:border-white/[0.10]">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p class="text-[13px] font-medium">用户名</p>
-                      <p class="text-[12px] text-[#6e6e73] dark:text-[#98989d]">{{ authUser?.username }}</p>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <img
+                      v-if="profileAvatar && !avatarFailed"
+                      :src="profileAvatar"
+                      alt=""
+                      class="h-12 w-12 shrink-0 rounded-full object-cover"
+                      @error="avatarFailed = true"
+                    >
+                    <span
+                      v-else
+                      class="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#007AFF]/[0.12] text-[16px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/[0.18] dark:text-[#64B5FF]"
+                    >
+                      {{ (profileName || authUser?.username || '?').slice(0, 1).toUpperCase() }}
+                    </span>
+                    <div class="min-w-0">
+                      <p class="text-[13px] font-medium">{{ haloProfile ? 'Halo 账号' : '用户名' }}</p>
+                      <p class="truncate text-[12px] text-[#6e6e73] dark:text-[#98989d]">{{ authUser?.username }}</p>
                     </div>
-                    <span class="rounded-full bg-black/[0.05] px-2.5 py-1 text-[11px] text-[#6e6e73] dark:bg-white/[0.08] dark:text-[#98989d]">
+                    <span
+                      v-if="!haloProfile"
+                      class="rounded-full bg-black/[0.05] px-2.5 py-1 text-[11px] text-[#6e6e73] dark:bg-white/[0.08] dark:text-[#98989d]"
+                    >
                       {{ authUser?.role === 'admin' ? '管理员' : '成员' }}
                     </span>
+                    <label
+                      v-if="haloProfile"
+                      class="ml-auto inline-flex min-h-8 cursor-pointer items-center rounded-full bg-black/[0.05] px-3 text-[12px] font-medium text-[#1d1d1f] transition-colors hover:bg-black/[0.08] dark:bg-white/[0.08] dark:text-[#f5f5f7] dark:hover:bg-white/[0.12]"
+                      :class="avatarBusy ? 'pointer-events-none opacity-60' : ''"
+                    >
+                      {{ avatarBusy ? '上传中…' : '更换头像' }}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        class="hidden"
+                        :disabled="avatarBusy"
+                        @change="onAvatarFile"
+                      >
+                    </label>
                   </div>
+                  <p v-if="haloProfile" class="mt-2 text-[11px] leading-relaxed text-[#8e8e93]">
+                    头像和昵称直接读取 Halo 用户资料，保存后会同步到 Halo 账号
+                  </p>
                   <div class="mt-3 flex flex-wrap items-end gap-2">
                     <label class="flex min-w-[220px] flex-1 flex-col gap-1">
                       <span class="text-[12px] font-medium text-[#6e6e73] dark:text-[#98989d]">显示名称</span>
-                      <Input v-model="profileName" placeholder="页面右上角显示的名字" />
+                      <Input v-model="profileName" :placeholder="haloProfile ? '同步到 Halo 的昵称' : '页面右上角显示的名字'" />
                     </label>
                     <Button size="sm" :disabled="accountBusy" @click="saveProfile">保存</Button>
                   </div>
                   <div class="mt-3 flex flex-wrap gap-4 text-[12px]">
-                    <a v-if="authUser?.role === 'admin'" href="/admin" target="_blank" class="text-[#007AFF] hover:underline dark:text-[#64B5FF]">
+                    <a v-if="!haloProfile && authUser?.role === 'admin'" href="/admin" target="_blank" class="text-[#007AFF] hover:underline dark:text-[#64B5FF]">
                       打开管理后台 →
                     </a>
                     <a href="/logout" class="text-[#6e6e73] hover:underline dark:text-[#98989d]">退出登录</a>
                   </div>
                 </div>
 
-                <div class="mt-4 rounded-[12px] border border-black/[0.07] p-4 dark:border-white/[0.10]">
+                <div v-if="!haloProfile" class="mt-4 rounded-[12px] border border-black/[0.07] p-4 dark:border-white/[0.10]">
                   <p class="text-[13px] font-medium">修改密码</p>
                   <p class="mt-1 text-[12px] text-[#6e6e73] dark:text-[#98989d]">至少 10 位，含字母和数字；修改后其他设备会退出登录</p>
                   <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -577,7 +747,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
                   <Button class="mt-3" size="sm" :disabled="accountBusy" @click="submitPassword">更新密码</Button>
                 </div>
 
-                <div class="mt-4 rounded-[12px] border border-black/[0.07] p-4 dark:border-white/[0.10]">
+                <div v-if="!haloProfile" class="mt-4 rounded-[12px] border border-black/[0.07] p-4 dark:border-white/[0.10]">
                   <p class="text-[13px] font-medium">MCP / API 令牌</p>
                   <p class="mt-1 text-[12px] text-[#6e6e73] dark:text-[#98989d]">
                     给子智能体或脚本用，请求头带 Authorization: Bearer；令牌只显示一次

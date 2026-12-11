@@ -6,6 +6,7 @@ import asia.xiahan.workspace.dto.AiImportResponse;
 import asia.xiahan.workspace.dto.NoteSummaryRequest;
 import asia.xiahan.workspace.dto.NoteSummaryResult;
 import asia.xiahan.workspace.dto.NoteTemplateRequest;
+import asia.xiahan.workspace.dto.ProfileView;
 import asia.xiahan.workspace.dto.ReportDefaultsView;
 import asia.xiahan.workspace.dto.ReportRequest;
 import asia.xiahan.workspace.dto.WorkspaceSettingsRequest;
@@ -26,6 +27,7 @@ import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.publisher.Mono;
+import run.halo.app.core.extension.User;
 import run.halo.app.extension.ConfigMap;
 import run.halo.app.extension.ReactiveExtensionClient;
 import run.halo.app.plugin.PluginContext;
@@ -47,7 +49,7 @@ public class WorkspaceConfig {
     public RouterFunction<ServerResponse> workspaceAiRouter(CurrentUser currentUser,
         AiImportService aiImportService, NoteTemplateService noteTemplateService,
         WorkspaceDataAccess dataAccess, SettingsService settingsService,
-        ReportService reportService) {
+        ReportService reportService, ReactiveExtensionClient client) {
         return RouterFunctions.route()
             .POST("/workspace/api/ai-import", request -> aiImport(request, currentUser, aiImportService))
             .POST("/workspace/api/note-summary",
@@ -60,6 +62,8 @@ public class WorkspaceConfig {
                 request -> workspaceSettings(currentUser, settingsService))
             .PUT("/workspace/api/settings",
                 request -> saveWorkspaceSettings(request, currentUser, settingsService))
+            .GET("/workspace/api/profile",
+                request -> workspaceProfile(currentUser, client))
             .POST("/workspace/api/ai-test",
                 request -> aiTest(request, currentUser, settingsService, aiImportService))
             .POST("/workspace/api/report",
@@ -87,6 +91,36 @@ public class WorkspaceConfig {
             .onErrorResume(ApiException.class, WorkspaceConfig::errorResponse)
             .onErrorResume(error -> errorResponse(new ApiException(HttpStatus.INTERNAL_SERVER_ERROR,
                 "INTERNAL_ERROR", "服务暂时不可用，请稍后重试")));
+    }
+
+    // 读取当前 Halo 用户的昵称与头像，用于工作台侧栏和账号设置展示；
+    // 写入走 Halo 自己的 console 接口，避免插件直接改 User 扩展
+    private static Mono<ServerResponse> workspaceProfile(CurrentUser currentUser,
+        ReactiveExtensionClient client) {
+        return currentUser.requireUsername()
+            .flatMap(username -> profileOf(client, username))
+            .flatMap(WorkspaceConfig::okJson)
+            .onErrorResume(ApiException.class, WorkspaceConfig::errorResponse)
+            .onErrorResume(error -> errorResponse(new ApiException(HttpStatus.INTERNAL_SERVER_ERROR,
+                "INTERNAL_ERROR", "服务暂时不可用，请稍后重试")));
+    }
+
+    private static Mono<ProfileView> profileOf(ReactiveExtensionClient client, String username) {
+        return client.fetch(User.class, username)
+            .map(WorkspaceConfig::profileOf)
+            .defaultIfEmpty(new ProfileView(username, username, ""));
+    }
+
+    private static ProfileView profileOf(User user) {
+        var metadata = user.getMetadata();
+        var username = metadata == null || metadata.getName() == null ? "" : metadata.getName();
+        var spec = user.getSpec();
+        var displayName = spec == null ? null : spec.getDisplayName();
+        if (displayName == null || displayName.isBlank()) {
+            displayName = username;
+        }
+        var avatar = spec == null || spec.getAvatar() == null ? "" : spec.getAvatar();
+        return new ProfileView(username, displayName, avatar);
     }
 
     private static Mono<ServerResponse> reportDefaults(CurrentUser currentUser) {
@@ -255,33 +289,37 @@ public class WorkspaceConfig {
     @Bean
     public RouterFunction<ServerResponse> workspacePageRouter(TemplateNameResolver templateNameResolver,
         CurrentUser currentUser, SettingsService settingsService,
-        ObjectProvider<PluginContext> pluginContextProvider) {
+        ReactiveExtensionClient client, ObjectProvider<PluginContext> pluginContextProvider) {
         return RouterFunctions.route()
             .GET("/workspace", request -> renderWorkspace(request, templateNameResolver,
-                currentUser, settingsService, pluginContextProvider))
+                currentUser, settingsService, client, pluginContextProvider))
             .build();
     }
 
     private Mono<ServerResponse> renderWorkspace(ServerRequest request,
         TemplateNameResolver templateNameResolver, CurrentUser currentUser,
-        SettingsService settingsService, ObjectProvider<PluginContext> pluginContextProvider) {
+        SettingsService settingsService, ReactiveExtensionClient client,
+        ObjectProvider<PluginContext> pluginContextProvider) {
         return currentUser.findUsername()
-            .flatMap(username -> settingsService.get(username).flatMap(settings -> {
-                var model = new HashMap<String, Object>();
-                model.put(ModelConst.TEMPLATE_ID, "plugin:personal-workspace:workspace");
-                model.put("username", username);
-                model.put("collapseShortcut", settings.collapseShortcut());
-                model.put("quickTodoShortcut", settings.quickTodoShortcut());
-                model.put("searchShortcut", settings.searchShortcut());
-                var pluginContext = pluginContextProvider.getIfAvailable();
-                model.put("pluginVersion", pluginContext == null ? "" : pluginContext.getVersion());
-                return csrfToken(request).doOnNext(token -> model.put("csrfToken", token))
-                    .flatMap(token -> templateNameResolver
-                        .resolveTemplateNameOrDefault(request.exchange(), "workspace")
-                        .flatMap(templateName -> ServerResponse.ok()
-                            .headers(headers -> headers.setCacheControl("no-store"))
-                            .render(templateName, model)));
-            }))
+            .flatMap(username -> settingsService.get(username).flatMap(settings ->
+                profileOf(client, username).flatMap(profile -> {
+                    var model = new HashMap<String, Object>();
+                    model.put(ModelConst.TEMPLATE_ID, "plugin:personal-workspace:workspace");
+                    model.put("username", username);
+                    model.put("displayName", profile.displayName());
+                    model.put("avatar", profile.avatar());
+                    model.put("collapseShortcut", settings.collapseShortcut());
+                    model.put("quickTodoShortcut", settings.quickTodoShortcut());
+                    model.put("searchShortcut", settings.searchShortcut());
+                    var pluginContext = pluginContextProvider.getIfAvailable();
+                    model.put("pluginVersion", pluginContext == null ? "" : pluginContext.getVersion());
+                    return csrfToken(request).doOnNext(token -> model.put("csrfToken", token))
+                        .flatMap(token -> templateNameResolver
+                            .resolveTemplateNameOrDefault(request.exchange(), "workspace")
+                            .flatMap(templateName -> ServerResponse.ok()
+                                .headers(headers -> headers.setCacheControl("no-store"))
+                                .render(templateName, model)));
+                })))
             .switchIfEmpty(Mono.defer(() -> ServerResponse.status(HttpStatus.FOUND)
                 .location(URI.create("/login?redirect_uri="
                     + URLEncoder.encode("/workspace", StandardCharsets.UTF_8)))

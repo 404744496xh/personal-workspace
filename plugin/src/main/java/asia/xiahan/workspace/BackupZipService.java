@@ -351,9 +351,10 @@ public class BackupZipService {
             settings.aiModel(), settings.aiApiKey(), settings.reportOwnerName(),
             settings.reportGroupName(), settings.reportRequirements(), settings.weekTemplate(),
             settings.monthTemplate(), settings.yearTemplate(), settings.autoWeeklyEnabled(),
-            settings.autoWeeklyDay(), settings.autoWeeklyTime(), settings.autoMonthlyEnabled(),
-            settings.autoMonthlyDay(), settings.autoMonthlyTime(), settings.autoYearlyEnabled(),
-            settings.autoYearlyMonth(), settings.autoYearlyDay(), settings.autoYearlyTime());
+            settings.autoWeeklyDay(), settings.autoWeeklyTime(), settings.autoWeeklyTodo(),
+            settings.autoMonthlyEnabled(), settings.autoMonthlyDay(), settings.autoMonthlyTime(),
+            settings.autoMonthlyTodo(), settings.autoYearlyEnabled(), settings.autoYearlyMonth(),
+            settings.autoYearlyDay(), settings.autoYearlyTime(), settings.autoYearlyTodo());
         return settingsService.save(plan.owner(), request)
             .onErrorResume(error -> {
                 log.warn("Backup settings restore skipped: {}", error.toString());
@@ -379,9 +380,10 @@ public class BackupZipService {
             settings.aiModel(), settings.aiApiKey(), settings.reportOwnerName(),
             settings.reportGroupName(), settings.reportRequirements(), settings.weekTemplate(),
             settings.monthTemplate(), settings.yearTemplate(), settings.autoWeeklyEnabled(),
-            settings.autoWeeklyDay(), settings.autoWeeklyTime(), settings.autoMonthlyEnabled(),
-            settings.autoMonthlyDay(), settings.autoMonthlyTime(), settings.autoYearlyEnabled(),
-            settings.autoYearlyMonth(), settings.autoYearlyDay(), settings.autoYearlyTime());
+            settings.autoWeeklyDay(), settings.autoWeeklyTime(), settings.autoWeeklyTodo(),
+            settings.autoMonthlyEnabled(), settings.autoMonthlyDay(), settings.autoMonthlyTime(),
+            settings.autoMonthlyTodo(), settings.autoYearlyEnabled(), settings.autoYearlyMonth(),
+            settings.autoYearlyDay(), settings.autoYearlyTime(), settings.autoYearlyTodo());
     }
 
     private void readData(ZipFile zip, List<BackupPayload.BackupProject> projects,

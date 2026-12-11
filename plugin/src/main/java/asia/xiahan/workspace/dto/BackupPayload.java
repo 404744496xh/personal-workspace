@@ -132,13 +132,16 @@ public record BackupPayload(
         Boolean autoWeeklyEnabled,
         Integer autoWeeklyDay,
         @Size(max = 5) String autoWeeklyTime,
+        @Size(max = 64) String autoWeeklyTodo,
         Boolean autoMonthlyEnabled,
         Integer autoMonthlyDay,
         @Size(max = 5) String autoMonthlyTime,
+        @Size(max = 64) String autoMonthlyTodo,
         Boolean autoYearlyEnabled,
         Integer autoYearlyMonth,
         Integer autoYearlyDay,
-        @Size(max = 5) String autoYearlyTime
+        @Size(max = 5) String autoYearlyTime,
+        @Size(max = 64) String autoYearlyTodo
     ) {
     }
 

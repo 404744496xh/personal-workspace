@@ -33,13 +33,16 @@ class WorkspaceSettingsView(ApiModel):
     auto_weekly_enabled: bool
     auto_weekly_day: int
     auto_weekly_time: str
+    auto_weekly_todo: str
     auto_monthly_enabled: bool
     auto_monthly_day: int
     auto_monthly_time: str
+    auto_monthly_todo: str
     auto_yearly_enabled: bool
     auto_yearly_month: int
     auto_yearly_day: int
     auto_yearly_time: str
+    auto_yearly_todo: str
 
 
 class WorkspaceSettingsRequest(ApiModel):
@@ -58,13 +61,16 @@ class WorkspaceSettingsRequest(ApiModel):
     auto_weekly_enabled: bool | None = None
     auto_weekly_day: int | None = None
     auto_weekly_time: str | None = None
+    auto_weekly_todo: str | None = None
     auto_monthly_enabled: bool | None = None
     auto_monthly_day: int | None = None
     auto_monthly_time: str | None = None
+    auto_monthly_todo: str | None = None
     auto_yearly_enabled: bool | None = None
     auto_yearly_month: int | None = None
     auto_yearly_day: int | None = None
     auto_yearly_time: str | None = None
+    auto_yearly_todo: str | None = None
 
 
 class ReportDefaultsView(ApiModel):
@@ -91,13 +97,16 @@ def defaults() -> WorkspaceSettingsView:
         auto_weekly_enabled=False,
         auto_weekly_day=5,
         auto_weekly_time=DEFAULT_TIME,
+        auto_weekly_todo="",
         auto_monthly_enabled=False,
         auto_monthly_day=0,
         auto_monthly_time=DEFAULT_TIME,
+        auto_monthly_todo="",
         auto_yearly_enabled=False,
         auto_yearly_month=12,
         auto_yearly_day=31,
         auto_yearly_time=DEFAULT_TIME,
+        auto_yearly_todo="",
     )
 
 

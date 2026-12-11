@@ -16,12 +16,15 @@ public record WorkspaceSettingsView(
     Boolean autoWeeklyEnabled,
     Integer autoWeeklyDay,
     String autoWeeklyTime,
+    String autoWeeklyTodo,
     Boolean autoMonthlyEnabled,
     Integer autoMonthlyDay,
     String autoMonthlyTime,
+    String autoMonthlyTodo,
     Boolean autoYearlyEnabled,
     Integer autoYearlyMonth,
     Integer autoYearlyDay,
-    String autoYearlyTime
+    String autoYearlyTime,
+    String autoYearlyTodo
 ) {
 }

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { ApiError, listProjects, listTodos, updateTodo } from '../api'
+import { ApiError, listNotes, listProjects, listTodos, updateTodo } from '../api'
 import { readCache, writeCache } from '../cache'
 import type { Project, Todo } from '../types'
 import type { NotesTarget, TodosTarget } from '../searchTarget'
 import { copyText, formatDate, messageOf, todayString } from '../utils'
+import { resolveRelatedNotes } from '../relatedNotes'
 import { useToast } from '../lib/toast'
 import { compareAttention } from '../todoOrder'
 import TodoOverview from '../components/TodoOverview.vue'
@@ -40,7 +41,8 @@ function readOverviewFilter(): string[] | null {
   try {
     const value = JSON.parse(raw)
     if (!Array.isArray(value)) return null
-    return value.filter((item): item is string => typeof item === 'string')
+    const names = value.filter((item): item is string => typeof item === 'string')
+    return names.length ? names : null
   } catch {
     return null
   }
@@ -65,7 +67,7 @@ const filteredProjects = computed(() => {
 })
 
 function onFilterProjects(value: string[] | null): void {
-  if (value === null) {
+  if (value === null || value.length === 0) {
     selectedProjects.value = null
     return
   }
@@ -147,6 +149,25 @@ function openTodoContext(todo: Todo): void {
   emit('openTodos', todo.project ? { status: 'OPEN', project: todo.project } : { status: 'OPEN' })
 }
 
+async function openHomeTodoNotes(todo: Todo): Promise<void> {
+  try {
+    const notes = await listNotes()
+    const matched = notes.filter((note) => note.todos.includes(todo.name))
+    const { noteName, reportName } = resolveRelatedNotes(notes, matched, todo.title)
+    if (reportName) {
+      emit('openReports', reportName)
+      return
+    }
+    emit('openNotes', { todo: todo.name, noteName })
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      emit('unauthorized')
+      return
+    }
+    show(messageOf(err))
+  }
+}
+
 function openHomeTodoMenu(event: MouseEvent, todo: Todo): void {
   openContextMenu(event, [
     {
@@ -163,7 +184,7 @@ function openHomeTodoMenu(event: MouseEvent, todo: Todo): void {
     {
       label: '查看关联文档',
       icon: 'note',
-      onSelect: () => emit('openNotes', { todo: todo.name })
+      onSelect: () => void openHomeTodoNotes(todo)
     },
     { divider: true, label: '' },
     {

@@ -137,13 +137,16 @@ public class SettingsService {
             Boolean.TRUE.equals(request.autoWeeklyEnabled()),
             intValue(request.autoWeeklyDay(), 5, 1, 7),
             normalizeTime(request.autoWeeklyTime()),
+            text(request.autoWeeklyTodo(), 64),
             Boolean.TRUE.equals(request.autoMonthlyEnabled()),
             intValue(request.autoMonthlyDay(), 0, 0, 31),
             normalizeTime(request.autoMonthlyTime()),
+            text(request.autoMonthlyTodo(), 64),
             Boolean.TRUE.equals(request.autoYearlyEnabled()),
             intValue(request.autoYearlyMonth(), 12, 1, 12),
             intValue(request.autoYearlyDay(), 31, 1, 31),
-            normalizeTime(request.autoYearlyTime())
+            normalizeTime(request.autoYearlyTime()),
+            text(request.autoYearlyTodo(), 64)
         );
     }
 
@@ -151,7 +154,8 @@ public class SettingsService {
         return new WorkspaceSettingsView(DEFAULT_COLLAPSE, DEFAULT_QUICK_TODO, DEFAULT_SEARCH,
             "", "", "", "", "", ReportDefaults.REQUIREMENTS, ReportDefaults.WEEK_TEMPLATE,
             ReportDefaults.MONTH_TEMPLATE, ReportDefaults.YEAR_TEMPLATE,
-            false, 5, DEFAULT_TIME, false, 0, DEFAULT_TIME, false, 12, 31, DEFAULT_TIME);
+            false, 5, DEFAULT_TIME, "", false, 0, DEFAULT_TIME, "", false, 12, 31, DEFAULT_TIME,
+            "");
     }
 
     private static WorkspaceSettingsView fromLegacy(Map<String, String> data) {
@@ -174,8 +178,8 @@ public class SettingsService {
             week == null || week.isBlank() ? ReportDefaults.WEEK_TEMPLATE : week,
             ReportDefaults.MONTH_TEMPLATE,
             ReportDefaults.YEAR_TEMPLATE,
-            false, 5, DEFAULT_TIME, false, 0, DEFAULT_TIME, false, 12, 31,
-            DEFAULT_TIME);
+            false, 5, DEFAULT_TIME, "", false, 0, DEFAULT_TIME, "", false, 12, 31,
+            DEFAULT_TIME, "");
     }
 
     private static WorkspaceSettingsView readView(String json) {
@@ -197,13 +201,16 @@ public class SettingsService {
                 Boolean.TRUE.equals(view.autoWeeklyEnabled()),
                 intValue(view.autoWeeklyDay(), 5, 1, 7),
                 normalizeTime(view.autoWeeklyTime()),
+                blankTo(view.autoWeeklyTodo(), ""),
                 Boolean.TRUE.equals(view.autoMonthlyEnabled()),
                 intValue(view.autoMonthlyDay(), 0, 0, 31),
                 normalizeTime(view.autoMonthlyTime()),
+                blankTo(view.autoMonthlyTodo(), ""),
                 Boolean.TRUE.equals(view.autoYearlyEnabled()),
                 intValue(view.autoYearlyMonth(), 12, 1, 12),
                 intValue(view.autoYearlyDay(), 31, 1, 31),
-                normalizeTime(view.autoYearlyTime()));
+                normalizeTime(view.autoYearlyTime()),
+                blankTo(view.autoYearlyTodo(), ""));
         } catch (Exception error) {
             return defaults();
         }

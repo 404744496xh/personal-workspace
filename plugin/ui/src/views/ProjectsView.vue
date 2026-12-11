@@ -32,6 +32,7 @@ import ContextMenu from '../components/ContextMenu.vue'
 import { useContextMenu } from '../contextMenu'
 import { toolsCollapsed } from '../collapse'
 import { readCache, writeCache } from '../cache'
+import { resolveRelatedNotes } from '../relatedNotes'
 
 const cachedProjects = readCache<Project[]>('projects')
 const cachedTodos = readCache<{ items: Todo[]; total: number }>('todos')
@@ -48,6 +49,7 @@ const emit = defineEmits<{
   openNotes: [target: NotesTarget]
   openTodos: [target: TodosTarget]
   openCommands: [target: CommandsTarget]
+  openReports: [noteName: string]
 }>()
 
 const projects = ref<Project[]>(cachedProjects ?? [])
@@ -252,10 +254,15 @@ async function openProjectNotes(project: Project): Promise<void> {
       todos.value.filter((todo) => todo.project === project.name).map((todo) => todo.name))
     const matched = notes.filter((note) => note.project === project.name
       || note.todos.some((name) => todoNames.has(name)))
+    const { noteName, reportName } = resolveRelatedNotes(notes, matched)
+    if (reportName) {
+      emit('openReports', reportName)
+      return
+    }
     emit('openNotes', {
       project: project.name,
       includeProjectTodos: true,
-      noteName: matched.length === 1 ? matched[0].name : undefined
+      noteName
     })
   } catch (err) {
     handleError(err)

@@ -268,13 +268,22 @@ export interface WorkspaceSettings {
   autoWeeklyEnabled: boolean
   autoWeeklyDay: number
   autoWeeklyTime: string
+  autoWeeklyTodo: string
   autoMonthlyEnabled: boolean
   autoMonthlyDay: number
   autoMonthlyTime: string
+  autoMonthlyTodo: string
   autoYearlyEnabled: boolean
   autoYearlyMonth: number
   autoYearlyDay: number
   autoYearlyTime: string
+  autoYearlyTodo: string
+}
+
+export interface WorkspaceProfile {
+  username: string
+  displayName: string
+  avatar: string
 }
 
 export interface BackupCounts {

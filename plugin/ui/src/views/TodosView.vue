@@ -26,6 +26,7 @@ import type { DueFilter, NotesTarget } from '../searchTarget'
 import { isUrgent } from '../urgency'
 import { isRecurring, recurrenceLabel } from '../recurrence'
 import { compareAttention } from '../todoOrder'
+import { resolveRelatedNotes } from '../relatedNotes'
 import TodoForm from '../components/TodoForm.vue'
 import QuickAddTodo from '../components/QuickAddTodo.vue'
 import TodoRow from '../components/TodoRow.vue'
@@ -95,7 +96,11 @@ const PAGE_SIZE = 500
 const cachedTodos = readCache<{ items: Todo[]; total: number }>('todos')
 const cachedProjects = readCache<Project[]>('projects')
 
-const emit = defineEmits<{ unauthorized: []; openNotes: [target: NotesTarget] }>()
+const emit = defineEmits<{
+  unauthorized: []
+  openNotes: [target: NotesTarget]
+  openReports: [noteName: string]
+}>()
 
 const items = ref<Todo[]>(cachedTodos?.items ?? [])
 const projects = ref<Project[]>(cachedProjects ?? [])
@@ -742,10 +747,15 @@ async function openRelatedNotes(key: string, target: NotesTarget): Promise<void>
       if (target.todo !== undefined && !note.todos.includes(target.todo)) return false
       return true
     })
-    emit('openNotes', {
-      ...target,
-      noteName: matched.length === 1 ? matched[0].name : undefined
-    })
+    const todoTitle = target.todo
+      ? items.value.find((item) => item.name === target.todo)?.title ?? ''
+      : ''
+    const { noteName, reportName } = resolveRelatedNotes(notes, matched, todoTitle)
+    if (reportName) {
+      emit('openReports', reportName)
+      return
+    }
+    emit('openNotes', { ...target, noteName })
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       emit('unauthorized')

@@ -70,6 +70,65 @@ async def test_settings_too_long(client):
     assert "设置项过长" in response.json()["error"]["message"]
 
 
+async def test_settings_auto_report_todo_roundtrip(client):
+    saved = await client.put(
+        f"{PAGE_API}/settings",
+        json={
+            "autoWeeklyTodo": "todo-week",
+            "autoMonthlyTodo": "todo-month",
+            "autoYearlyTodo": "",
+        },
+    )
+    assert saved.status_code == 200
+    body = saved.json()
+    assert body["autoWeeklyTodo"] == "todo-week"
+    assert body["autoMonthlyTodo"] == "todo-month"
+    assert body["autoYearlyTodo"] == ""
+
+    reloaded = (await client.get(f"{PAGE_API}/settings")).json()
+    assert reloaded["autoWeeklyTodo"] == "todo-week"
+    assert reloaded["autoMonthlyTodo"] == "todo-month"
+
+
+async def test_report_todo_prefers_configured_todo(app):
+    from app.models import Todo
+    from app.services import report
+
+    async with app.state.db.sessionmaker() as session:
+        session.add(
+            Todo(
+                name="todo-year",
+                owner="tester",
+                title="年终总结",
+                detail="",
+                priority="LOW",
+            )
+        )
+        session.add(
+            Todo(
+                name="todo-custom",
+                owner="tester",
+                title="年度复盘",
+                detail="",
+                priority="LOW",
+            )
+        )
+        await session.commit()
+
+        # 设置里选定的待办优先，即使标题不是内置的同名候选
+        assert (
+            await report._report_todo_name(session, "tester", "year", "todo-custom")
+            == "todo-custom"
+        )
+        # 选定的待办不存在时退回同名匹配
+        assert (
+            await report._report_todo_name(session, "tester", "year", "missing")
+            == "todo-year"
+        )
+        # 留空沿用同名匹配
+        assert await report._report_todo_name(session, "tester", "year", "") == "todo-year"
+
+
 async def test_report_defaults(client):
     response = await client.get(f"{PAGE_API}/report-defaults")
     assert response.status_code == 200

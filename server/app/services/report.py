@@ -325,7 +325,17 @@ def _clean_output(raw: str) -> str:
     return body
 
 
-async def _report_todo_name(session: AsyncSession, owner: str, view: str) -> str:
+async def _report_todo_name(
+    session: AsyncSession, owner: str, view: str, preferred: str = ""
+) -> str:
+    """优先用设置里选定的待办；它被删除或不属于当前用户时退回同名匹配。"""
+    name = (preferred or "").strip()
+    if name:
+        todo = await session.scalar(
+            select(Todo).where(Todo.owner == owner, Todo.name == name)
+        )
+        if todo is not None:
+            return todo.name
     candidates = {
         "month": ("写月报", "月报"),
         "year": ("年终总结", "写年终总结", "年终述职"),
@@ -391,7 +401,16 @@ async def generate(
     return ReportResponse(
         title=title_of(view, start, end),
         content=_clean_output(content),
-        todo=await _report_todo_name(session, owner, view),
+        todo=await _report_todo_name(
+            session,
+            owner,
+            view,
+            {
+                "week": settings.auto_weekly_todo,
+                "month": settings.auto_monthly_todo,
+                "year": settings.auto_yearly_todo,
+            }.get(view, ""),
+        ),
     )
 
 

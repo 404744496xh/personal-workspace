@@ -24,6 +24,7 @@ import type {
   TodoPayload,
   AiTestResult,
   ReportDefaults,
+  WorkspaceProfile,
   WorkspaceSettings
 } from './types'
 
@@ -356,6 +357,78 @@ export function saveWorkspaceSettings(
     method: 'PUT',
     body: JSON.stringify(payload)
   })
+}
+
+export function getWorkspaceProfile(): Promise<WorkspaceProfile> {
+  return pageRequest('/workspace/api/profile')
+}
+
+// Halo 用户资料写回走 console 接口：Halo 会自己处理密码字段、头像附件和权限
+interface HaloUser {
+  metadata: { name: string }
+  spec: { displayName?: string | null; avatar?: string | null }
+}
+
+interface HaloUserDetail {
+  user: HaloUser
+}
+
+const CONSOLE_BASE = '/apis/api.console.halo.run/v1alpha1'
+
+async function consoleRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers)
+  headers.set('Accept', 'application/json')
+  const token = workspaceCsrfToken()
+  if (token) headers.set('X-XSRF-TOKEN', token)
+  if (init.body != null && !(init.body instanceof FormData)) {
+    headers.set('Content-Type', 'application/json')
+  }
+  const response = await fetch(`${CONSOLE_BASE}${path}`, {
+    ...init,
+    credentials: 'same-origin',
+    headers
+  })
+  if (!response.ok) {
+    let message = `请求失败（HTTP ${response.status}），请稍后重试`
+    let code = `HTTP_${response.status}`
+    try {
+      const body = await response.json()
+      if (body?.detail) message = body.detail
+      if (body?.title) message = body.title
+      if (body?.error?.code) code = body.error.code
+    } catch {
+      // Keep the status hint when the response is not JSON.
+    }
+    throw new ApiError(response.status, code, message)
+  }
+  return response.json() as Promise<T>
+}
+
+function haloProfileOf(user: HaloUser): WorkspaceProfile {
+  const username = user.metadata?.name ?? ''
+  return {
+    username,
+    displayName: user.spec?.displayName?.trim() || username,
+    avatar: user.spec?.avatar ?? ''
+  }
+}
+
+export async function saveHaloDisplayName(displayName: string): Promise<WorkspaceProfile> {
+  const detail = await consoleRequest<HaloUserDetail>('/users/-')
+  const user = detail.user
+  user.spec.displayName = displayName
+  // 只更新自己的资料：/users/- 对应 Halo 的自助资料接口，Halo 只会取 displayName / bio / phone
+  const updated = await consoleRequest<HaloUser>('/users/-', {
+    method: 'PUT',
+    body: JSON.stringify(user)
+  })
+  return haloProfileOf(updated)
+}
+
+export async function uploadHaloAvatar(file: File): Promise<void> {
+  const form = new FormData()
+  form.append('file', file)
+  await consoleRequest('/users/-/avatar', { method: 'POST', body: form })
 }
 
 export function getReportDefaults(): Promise<ReportDefaults> {

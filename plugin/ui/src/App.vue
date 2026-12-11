@@ -42,11 +42,17 @@ const navItems: NavItem[] = [
 const tab = ref<TabKey>(takeReloadTab())
 const viewKey = ref(0)
 const settingsOpen = ref(false)
+const settingsCategory = ref('')
 const SIDEBAR_KEY = 'workspace:sidebar-hidden'
 const sidebarHidden = ref(localStorage.getItem(SIDEBAR_KEY) === '1')
 const rootElement = document.getElementById('workspace-app')
 const initialUsername = rootElement?.dataset.username?.trim() ?? ''
+const initialDisplayName = rootElement?.dataset.displayName?.trim() ?? ''
+const initialAvatar = rootElement?.dataset.avatar?.trim() ?? ''
 const me = ref<{ username: string } | null>(initialUsername ? { username: initialUsername } : null)
+const displayName = ref(initialDisplayName || initialUsername)
+const avatar = ref(initialAvatar)
+const avatarFailed = ref(false)
 const authState = ref<AuthState>(initialUsername ? 'ok' : 'unauthorized')
 const loginUrl = '/login?redirect_uri=' + encodeURIComponent('/workspace')
 
@@ -214,7 +220,19 @@ onBeforeUnmount(() => {
   if (keepAliveTimer) window.clearInterval(keepAliveTimer)
 })
 
-const userInitial = computed(() => (me.value?.username ?? "?").slice(0, 1).toUpperCase())
+const userInitial = computed(() => (displayName.value || me.value?.username || '?')
+  .slice(0, 1).toUpperCase())
+
+function openSettings(category = ''): void {
+  settingsCategory.value = category
+  settingsOpen.value = true
+}
+
+function onProfileUpdated(profile: { username: string; displayName: string; avatar: string }): void {
+  if (profile.displayName) displayName.value = profile.displayName
+  avatar.value = profile.avatar
+  avatarFailed.value = false
+}
 
 const current = computed(() => {
   if (tab.value === 'home') return { label: '概览', subtitle: '日历与待办一览' }
@@ -535,7 +553,7 @@ function toggleSidebar(): void {
             type="button"
             class="ws-nav-item inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full px-3 text-[13px] font-medium transition-colors duration-200 ease-[var(--ws-ease)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/25"
             :class="tab === item.key
-              ? 'bg-white text-[#1d1d1f] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-white/[0.10] dark:text-[#f5f5f7]'
+              ? 'bg-[#e9e9ec] text-[#1d1d1f] font-semibold dark:bg-white/[0.14] dark:text-[#f5f5f7]'
               : 'text-[#6e6e73] hover:bg-black/[0.04] hover:text-[#1d1d1f] dark:text-[#98989d] dark:hover:bg-white/[0.06] dark:hover:text-[#f5f5f7]'"
             :aria-current="tab === item.key ? 'page' : undefined"
             @click="tab = item.key"
@@ -553,21 +571,37 @@ function toggleSidebar(): void {
           <div
             class="ws-sidebar-footer flex flex-col gap-1.5 border-t border-black/[0.06] px-1 pt-2 text-[12px] dark:border-white/[0.08]"
           >
-            <div class="ws-user flex min-w-0 items-center gap-2 px-1">
-              <span class="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#007AFF]/[0.12] text-[11px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/[0.18] dark:text-[#64B5FF]">
+            <button
+              type="button"
+              class="ws-user flex min-w-0 w-full items-center gap-2 rounded-[8px] px-1 py-1 text-left transition-colors hover:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/25 dark:hover:bg-white/[0.06]"
+              :title="me?.username ?? ''"
+              aria-label="打开账号设置"
+              @click="openSettings('account')"
+            >
+              <img
+                v-if="avatar && !avatarFailed"
+                :src="avatar"
+                alt=""
+                class="h-6 w-6 shrink-0 rounded-full object-cover"
+                @error="avatarFailed = true"
+              >
+              <span
+                v-else
+                class="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#007AFF]/[0.12] text-[11px] font-semibold text-[#007AFF] dark:bg-[#0A84FF]/[0.18] dark:text-[#64B5FF]"
+              >
                 {{ userInitial }}
               </span>
-              <span class="truncate font-medium text-[#1d1d1f] dark:text-[#f5f5f7]" :title="me?.username ?? ''">
-                {{ me?.username ?? '…' }}
+              <span class="truncate font-medium text-[#1d1d1f] dark:text-[#f5f5f7]">
+                {{ displayName || me?.username || '…' }}
               </span>
-            </div>
+            </button>
             <div class="flex items-center gap-0.5">
               <button
                 type="button"
                 class="ws-icon-btn ws-settings-toggle"
                 aria-label="打开设置"
                 title="设置"
-                @click="settingsOpen = true"
+                @click="openSettings()"
               >
                 <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <path
@@ -649,6 +683,7 @@ function toggleSidebar(): void {
           :key="viewKey"
           @unauthorized="onUnauthorized"
           @open-notes="onOpenNotes"
+          @open-reports="onOpenReports"
         />
         <ProjectsView
           v-else-if="tab === 'projects'"
@@ -657,6 +692,7 @@ function toggleSidebar(): void {
           @open-notes="onOpenNotes"
           @open-todos="onOpenTodos"
           @open-commands="onOpenCommands"
+          @open-reports="onOpenReports"
         />
         <CommandsView
           v-else-if="tab === 'commands'"
@@ -704,8 +740,10 @@ function toggleSidebar(): void {
     />
     <SettingsView
       v-if="settingsOpen"
+      :initial-category="settingsCategory"
       @close="settingsOpen = false"
       @unauthorized="onUnauthorized; settingsOpen = false"
+      @profile-updated="onProfileUpdated"
     />
 
     <Toast :message="globalToast" />
