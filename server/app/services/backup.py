@@ -20,6 +20,7 @@ from app.api.errors import ApiError
 from app.api.views import project_view, todo_view
 from app.db import isoformat, utcnow
 from app.models.command import QuickCommand
+from app.models.git_history import ProjectGitHistory
 from app.models.note import Note
 from app.models.note_template import NoteTemplateSet
 from app.models.project import Project
@@ -83,6 +84,11 @@ async def export_zip(session: AsyncSession, owner: str, storage: Storage) -> byt
             select(ProjectAgents).where(ProjectAgents.owner == owner)
         )
     )
+    git_histories = list(
+        await session.scalars(
+            select(ProjectGitHistory).where(ProjectGitHistory.owner == owner)
+        )
+    )
     settings = await get_settings(session, owner)
     templates_row = await session.scalar(
         select(NoteTemplateSet).where(NoteTemplateSet.owner == owner)
@@ -138,6 +144,17 @@ async def export_zip(session: AsyncSession, owner: str, storage: Storage) -> byt
                 },
             }
         )
+    for item in git_histories:
+        entries.append(
+            {
+                "type": "git",
+                "data": {
+                    "project": item.project,
+                    "importedAt": isoformat(item.imported_at),
+                    "commits": list(item.commits or []),
+                },
+            }
+        )
     entries.append({"type": "settings", "data": settings.model_dump(by_alias=True)})
     if templates_row is not None and templates_row.templates is not None:
         for template in templates_row.templates:
@@ -155,6 +172,7 @@ async def export_zip(session: AsyncSession, owner: str, storage: Storage) -> byt
             "notes": len(notes),
             "skills": len(skills),
             "projectAgents": len(agents),
+            "projectGit": len(git_histories),
             "settings": 1,
             "noteTemplates": len(templates_row.templates or []) if templates_row else 0,
         },
@@ -207,6 +225,7 @@ def _counts_of(entries: list[dict]) -> dict[str, int]:
         "notes": 0,
         "skills": 0,
         "projectAgents": 0,
+        "projectGit": 0,
     }
     mapping = {
         "project": "projects",
@@ -215,6 +234,7 @@ def _counts_of(entries: list[dict]) -> dict[str, int]:
         "note": "notes",
         "skill": "skills",
         "agents": "projectAgents",
+        "git": "projectGit",
     }
     for entry in entries:
         key = mapping.get(entry.get("type"))
@@ -234,7 +254,9 @@ async def import_zip(
             raise ApiError.bad_request("备份包条数与 manifest 不一致")
 
     if replace:
-        for model in (Todo, Note, QuickCommand, Skill, ProjectAgents, Project):
+        for model in (
+            Todo, Note, QuickCommand, Skill, ProjectAgents, ProjectGitHistory, Project
+        ):
             await session.execute(delete(model).where(model.owner == owner))
         await session.commit()
 
@@ -393,6 +415,18 @@ async def import_zip(
                         content=str(record.get("content") or ""),
                     )
                 )
+        elif kind == "git":
+            project = project_map.get(str(record.get("project") or ""))
+            if project:
+                session.add(
+                    ProjectGitHistory(
+                        name=str(uuid4()),
+                        owner=owner,
+                        project=project,
+                        commits=record.get("commits") or [],
+                        imported_at=parse_dt(record.get("importedAt")) or utcnow(),
+                    )
+                )
     await session.commit()
 
     for entry in entries:
@@ -427,6 +461,7 @@ async def import_zip(
         "notes": actual["notes"],
         "skills": actual["skills"],
         "projectAgents": actual["projectAgents"],
+        "projectGit": actual["projectGit"],
     }
 
 

@@ -65,6 +65,21 @@ export interface TodoPayload {
   createdAt?: string | null
 }
 
+export interface GitCommit {
+  hash: string
+  parents: string[]
+  author: string
+  authoredAt: string
+  subject: string
+  refs: string[]
+}
+
+export interface GitHistory {
+  project: string
+  importedAt: string | null
+  commits: GitCommit[]
+}
+
 export interface ProjectPayload {
   title: string
   modules: string[]
@@ -293,4 +308,5 @@ export interface BackupCounts {
   notes: number
   skills: number
   projectAgents: number
+  projectGit?: number
 }

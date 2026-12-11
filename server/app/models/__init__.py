@@ -1,4 +1,5 @@
 from app.models.command import QuickCommand
+from app.models.git_history import ProjectGitHistory
 from app.models.note import Note
 from app.models.note_template import NoteTemplateSet
 from app.models.project import Project
@@ -15,6 +16,7 @@ __all__ = [
     "NoteTemplateSet",
     "Project",
     "ProjectAgents",
+    "ProjectGitHistory",
     "QuickCommand",
     "Skill",
     "SyncLog",

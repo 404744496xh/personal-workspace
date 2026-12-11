@@ -5,8 +5,10 @@ from app.api.deps import current_owner
 from app.api.views import project_view
 from app.db import get_session
 from app.schemas.agents import ProjectAgentsRequest, ProjectAgentsView
+from app.schemas.git_history import GitHistoryRequest, GitHistoryView
 from app.schemas.project import ModuleRenameRequest, ProjectUpsertRequest, ProjectView
 from app.services import agents as agents_service
+from app.services import git_history as git_service
 from app.services import projects as service
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -82,3 +84,34 @@ async def save_agents(
     return ProjectAgentsView(
         **await agents_service.save_agents(session, owner, name, payload.content)
     )
+
+
+@router.get("/{name}/git", response_model=GitHistoryView)
+async def get_git_history(
+    name: str,
+    owner: str = Depends(current_owner),
+    session: AsyncSession = Depends(get_session),
+) -> GitHistoryView:
+    return GitHistoryView(**await git_service.get_history(session, owner, name))
+
+
+@router.put("/{name}/git", response_model=GitHistoryView)
+async def save_git_history(
+    name: str,
+    payload: GitHistoryRequest,
+    owner: str = Depends(current_owner),
+    session: AsyncSession = Depends(get_session),
+) -> GitHistoryView:
+    return GitHistoryView(
+        **await git_service.save_history(session, owner, name, payload)
+    )
+
+
+@router.delete("/{name}/git", status_code=204)
+async def delete_git_history(
+    name: str,
+    owner: str = Depends(current_owner),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    await git_service.delete_history(session, owner, name)
+    return Response(status_code=204)

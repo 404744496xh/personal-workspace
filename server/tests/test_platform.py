@@ -1,10 +1,12 @@
 import io
 import json
 import zipfile
+from datetime import date
 
 from sqlalchemy import select
 
-from app.models import Note, Project, QuickCommand, Skill, Todo
+from app.models import Note, Project, ProjectGitHistory, QuickCommand, Skill, Todo
+from app.services import report
 from app.services.changes import append_change
 from tests.helpers import PREFIX, note_payload, project_payload
 
@@ -169,6 +171,10 @@ async def test_backup_roundtrip(client):
         json={"title": "任务", "priority": "LOW", "project": project["name"]},
     )
     await client.post(f"{PREFIX}/notes", json=note_payload(project=project["name"]))
+    await client.put(
+        f"{PREFIX}/projects/{project['name']}/git",
+        json={"commits": [git_commit()]},
+    )
 
     export = await client.get(f"{PREFIX}/backup")
     assert export.status_code == 200
@@ -179,8 +185,9 @@ async def test_backup_roundtrip(client):
         assert manifest["version"] == "2"
         assert manifest["counts"]["projects"] == 1
         assert manifest["counts"]["todos"] == 1
+        assert manifest["counts"]["projectGit"] == 1
         lines = archive.read("data.ndjson").decode().strip().splitlines()
-    assert len(lines) == 4  # 项目、待办、文档、设置
+    assert len(lines) == 5  # 项目、待办、文档、Git 历史、设置
 
     imported = await client.post(
         f"{PREFIX}/backup",
@@ -195,6 +202,7 @@ async def test_backup_roundtrip(client):
         "notes": 1,
         "skills": 0,
         "projectAgents": 0,
+        "projectGit": 1,
     }
 
     # replace 后数据没有被复制成两份
@@ -204,6 +212,97 @@ async def test_backup_roundtrip(client):
     assert len(todos) == 1
     # 项目名被重映射，待办仍指向新项目
     assert todos[0]["project"] == projects[0]["name"]
+    git = (await client.get(f"{PREFIX}/projects/{projects[0]['name']}/git")).json()
+    assert git["commits"][0]["subject"] == "feat: 示例"
+
+
+def git_commit(**overrides):
+    commit = {
+        "hash": "a" * 40,
+        "parents": [],
+        "author": "xiahan",
+        "authoredAt": "2026-12-10T10:00:00+08:00",
+        "subject": "feat: 示例",
+        "refs": ["main"],
+    }
+    commit.update(overrides)
+    return commit
+
+
+async def test_git_history_import_and_validation(client):
+    project = (
+        await client.post(f"{PREFIX}/projects", json=project_payload(title="Git 项目"))
+    ).json()
+    older = git_commit(
+        hash="b" * 40,
+        parents=["a" * 40],
+        subject="fix: 旧提交",
+        authoredAt="2026-12-09T10:00:00+08:00",
+    )
+    newer = git_commit()
+    saved = await client.put(
+        f"{PREFIX}/projects/{project['name']}/git",
+        json={"commits": [older, newer, newer]},
+    )
+    assert saved.status_code == 200
+    body = saved.json()
+    assert [item["hash"] for item in body["commits"]] == ["a" * 40, "b" * 40]
+    assert body["project"] == project["name"]
+    assert body["importedAt"].endswith("Z")
+
+    got = await client.get(f"{PREFIX}/projects/{project['name']}/git")
+    assert got.status_code == 200
+    assert got.json()["commits"][0]["author"] == "xiahan"
+
+    invalid = await client.put(
+        f"{PREFIX}/projects/{project['name']}/git",
+        json={"commits": [git_commit(hash="not-a-hash")]},
+    )
+    assert invalid.status_code == 400
+    assert "hash" in invalid.json()["error"]["message"]
+
+    assert (
+        await client.delete(f"{PREFIX}/projects/{project['name']}/git")
+    ).status_code == 204
+    assert (
+        await client.get(f"{PREFIX}/projects/{project['name']}/git")
+    ).json()["commits"] == []
+
+
+def test_report_prompt_includes_git_commits():
+    project = Project(
+        name="p1",
+        owner="tester",
+        title="纳诺培训系统",
+        modules=[],
+        status="DEV",
+        status_history=[],
+        note=None,
+        links=[],
+        tags=[],
+        source="USER",
+        report_excluded=False,
+    )
+    history = ProjectGitHistory(
+        name="g1",
+        owner="tester",
+        project="p1",
+        commits=[git_commit(subject="feat: 考试筛选")],
+    )
+    prompt = report.build_prompt(
+        "week",
+        date(2026, 12, 7),
+        date(2026, 12, 13),
+        "张三",
+        "",
+        [],
+        [project],
+        [],
+        [history],
+    )
+    assert "本周期代码提交（1）" in prompt
+    assert "feat: 考试筛选" in prompt
+    assert "代码提交 1 次" in prompt
 
 
 async def test_backup_rejects_unknown_zip(client):

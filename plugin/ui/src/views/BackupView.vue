@@ -159,7 +159,8 @@ function confirmZipReplace(): void {
       class="ws-backup-result mt-4 rounded-[18px] border border-[#34C759]/25 bg-[#34C759]/[0.08] px-6 py-4 text-[13px] text-[#1d1d1f] dark:text-[#f5f5f7]"
     >
       导入完成：待办 {{ result.todos }}、项目 {{ result.projects }}、命令 {{ result.commands }}、
-      文档 {{ result.notes }}、Skill {{ result.skills }}、AGENTS {{ result.projectAgents }}。
+      文档 {{ result.notes }}、Skill {{ result.skills }}、AGENTS {{ result.projectAgents }}、
+      Git 历史 {{ result.projectGit ?? 0 }}。
     </section>
 
     <section

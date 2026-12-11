@@ -152,6 +152,8 @@ public class BackupZipService {
                 dataAccess.listSkills(owner), dataAccess::toBackupSkill);
             int agentsCount = writeLines(writer, "agents",
                 dataAccess.listProjectAgents(owner), dataAccess::toBackupAgents);
+            int gitCount = writeLines(writer, "git",
+                dataAccess.listProjectGit(owner), dataAccess::toBackupProjectGit);
             int settingsCount = 0;
             if (settings != null) {
                 writeLine(writer, new BackupLine("settings",
@@ -180,6 +182,7 @@ public class BackupZipService {
             counts.put("notes", noteCount);
             counts.put("skills", skillCount);
             counts.put("projectAgents", agentsCount);
+            counts.put("projectGit", gitCount);
             counts.put("settings", settingsCount);
             counts.put("noteTemplates", templateCount);
 
@@ -275,17 +278,18 @@ public class BackupZipService {
             var notes = new ArrayList<BackupPayload.BackupNote>();
             var skills = new ArrayList<BackupPayload.BackupSkill>();
             var agents = new ArrayList<BackupPayload.BackupAgents>();
+            var projectGit = new ArrayList<BackupPayload.BackupProjectGit>();
             var settings = new ArrayList<BackupPayload.BackupSettings>();
             var noteTemplates = new ArrayList<BackupPayload.BackupNoteTemplate>();
-            readData(zip, projects, todos, commands, notes, skills, agents, settings,
-                noteTemplates);
+            readData(zip, projects, todos, commands, notes, skills, agents, projectGit,
+                settings, noteTemplates);
             var payload = new BackupPayload("1",
                 manifest.exportedAt() == null ? Instant.now().toString() : manifest.exportedAt(),
-                todos, projects, commands, notes, skills, agents,
+                todos, projects, commands, notes, skills, agents, projectGit,
                 settings.isEmpty() ? null : settings.get(0), noteTemplates);
             validate(payload);
             verifyCounts(manifest, projects.size(), todos.size(), commands.size(), notes.size(),
-                skills.size(), agents.size());
+                skills.size(), agents.size(), projectGit.size());
             var attachments = nullSafe(manifest.attachments());
             var totalBytes = attachments.stream()
                 .mapToLong(BackupManifest.BackupAttachment::size)
@@ -328,8 +332,8 @@ public class BackupZipService {
                     .toList();                var rewrittenPayload = new BackupPayload(plan.payload().version(),
                     plan.payload().exportedAt(), plan.payload().todos(), plan.payload().projects(),
                     plan.payload().commands(), rewrittenNotes, plan.payload().skills(),
-                    plan.payload().projectAgents(), plan.payload().settings(),
-                    plan.payload().noteTemplates());
+                    plan.payload().projectAgents(), plan.payload().projectGit(),
+                    plan.payload().settings(), plan.payload().noteTemplates());
                 return dataAccess.importBackup(plan.owner(), rewrittenPayload, plan.replace());
             }))
             .flatMap(result -> restoreSettings(plan)
@@ -389,7 +393,9 @@ public class BackupZipService {
     private void readData(ZipFile zip, List<BackupPayload.BackupProject> projects,
         List<BackupPayload.BackupTodo> todos, List<BackupPayload.BackupCommand> commands,
         List<BackupPayload.BackupNote> notes, List<BackupPayload.BackupSkill> skills,
-        List<BackupPayload.BackupAgents> agents, List<BackupPayload.BackupSettings> settings,
+        List<BackupPayload.BackupAgents> agents,
+        List<BackupPayload.BackupProjectGit> projectGit,
+        List<BackupPayload.BackupSettings> settings,
         List<BackupPayload.BackupNoteTemplate> noteTemplates) throws IOException {
         var entry = zip.getEntry(DATA_ENTRY);
         if (entry == null) {
@@ -427,6 +433,9 @@ public class BackupZipService {
                             JSON_MAPPER.treeToValue(record.data(), BackupPayload.BackupSkill.class));
                         case "agents" -> agents.add(
                             JSON_MAPPER.treeToValue(record.data(), BackupPayload.BackupAgents.class));
+                        case "git" -> projectGit.add(
+                            JSON_MAPPER.treeToValue(record.data(),
+                                BackupPayload.BackupProjectGit.class));
                         case "settings" -> settings.add(
                             JSON_MAPPER.treeToValue(record.data(),
                                 BackupPayload.BackupSettings.class));
@@ -459,7 +468,7 @@ public class BackupZipService {
     }
 
     private void verifyCounts(BackupManifest manifest, int projects, int todos, int commands,
-        int notes, int skills, int agents) {
+        int notes, int skills, int agents, int projectGit) {
         var counts = manifest.counts();
         if (counts == null) {
             return;
@@ -468,6 +477,7 @@ public class BackupZipService {
         checkCount("todos", counts.get("todos"), todos);
         checkCount("skills", counts.get("skills"), skills);
         checkCount("projectAgents", counts.get("projectAgents"), agents);
+        checkCount("projectGit", counts.get("projectGit"), projectGit);
         checkCount("commands", counts.get("commands"), commands);
         checkCount("notes", counts.get("notes"), notes);
     }

@@ -68,6 +68,13 @@ public class PersonalWorkspacePlugin extends BasePlugin {
                     String.class)
                 .indexFunc(agents -> agents.getSpec().getProject()));
         });
+        schemeManager.register(WorkspaceProjectGit.class, specs -> {
+            specs.add(IndexSpecs.<WorkspaceProjectGit, String>single("spec.owner", String.class)
+                .indexFunc(git -> git.getSpec().getOwner()));
+            specs.add(IndexSpecs.<WorkspaceProjectGit, String>single("spec.project",
+                    String.class)
+                .indexFunc(git -> git.getSpec().getProject()));
+        });
     }
 
     @Override
@@ -79,5 +86,6 @@ public class PersonalWorkspacePlugin extends BasePlugin {
         schemeManager.unregister(Scheme.buildFromType(WorkspaceSyncLog.class));
         schemeManager.unregister(Scheme.buildFromType(WorkspaceSkill.class));
         schemeManager.unregister(Scheme.buildFromType(WorkspaceProjectAgents.class));
+        schemeManager.unregister(Scheme.buildFromType(WorkspaceProjectGit.class));
     }
 }

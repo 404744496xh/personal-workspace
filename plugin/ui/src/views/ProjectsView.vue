@@ -24,6 +24,7 @@ import SearchSelect from '../components/ui/SearchSelect.vue'
 import ProjectForm from '../components/ProjectForm.vue'
 import ProjectAgentsDialog from '../components/ProjectAgentsDialog.vue'
 import ProjectSkillsDialog from '../components/ProjectSkillsDialog.vue'
+import ProjectGitDialog from '../components/ProjectGitDialog.vue'
 import ProjectTimeline from '../components/ProjectTimeline.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Toast from '../components/Toast.vue'
@@ -72,6 +73,7 @@ const formOpen = ref(false)
 const editing = ref<Project | null>(null)
 const agentsProject = ref<Project | null>(null)
 const skillsProject = ref<Project | null>(null)
+const gitProject = ref<Project | null>(null)
 const skills = ref<SkillSummary[]>([])
 const saving = ref(false)
 const pendingDelete = ref<Project | null>(null)
@@ -291,6 +293,7 @@ function openProjectMenu(event: MouseEvent, project: Project): void {
     { label: '查看关联命令', icon: 'code', onSelect: () => openProjectCommands(project) },
     { label: '关联Skill', icon: 'module', onSelect: () => { skillsProject.value = project } },
     { label: 'AGENTS.md', icon: 'note', onSelect: () => { agentsProject.value = project } },
+    { label: 'Git 历史', icon: 'code', onSelect: () => { gitProject.value = project } },
     { label: '编辑', icon: 'edit', onSelect: () => openEdit(project) },
     { divider: true, label: '' },
     {
@@ -554,6 +557,20 @@ onMounted(() => {
             <Button
               variant="ghost"
               size="icon"
+              :aria-label="`查看 ${project.title} 的 Git 历史`"
+              title="Git 历史"
+              @click.stop="gitProject = project"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4 3.5v9M4 7h5a3 3 0 003-3V3.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+                <circle cx="4" cy="3" r="1.5" stroke="currentColor" stroke-width="1.3" />
+                <circle cx="4" cy="13" r="1.5" stroke="currentColor" stroke-width="1.3" />
+                <circle cx="12" cy="3" r="1.5" stroke="currentColor" stroke-width="1.3" />
+              </svg>
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
               class="text-[#FF3B30]/75 hover:text-[#FF3B30]"
               aria-label="删除"
               title="删除"
@@ -667,6 +684,13 @@ onMounted(() => {
       :skills="skills"
       @close="skillsProject = null"
       @changed="reloadSkills"
+    />
+
+    <ProjectGitDialog
+      v-if="gitProject"
+      :project="gitProject"
+      @close="gitProject = null"
+      @unauthorized="emit('unauthorized')"
     />
 
     <ProjectForm

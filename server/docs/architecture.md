@@ -61,6 +61,7 @@ admin_page.py             管理后台 HTML（原生 JS，无构建）
 | `workspace_commands` | 快捷命令 | project 引用项目 name |
 | `workspace_skills` | Skill | files 存整包内容；slug 按用户唯一 |
 | `workspace_project_agents` | 项目 AGENTS.md | (owner, project) 唯一 |
+| `workspace_project_git` | 项目 Git 历史 | (owner, project) 唯一；commits 为 JSON |
 | `workspace_sync_log` | 变更日志 | seq 单调递增，保留 2000 条 |
 
 支撑表：

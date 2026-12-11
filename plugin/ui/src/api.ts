@@ -7,6 +7,8 @@ import type {
   NoteSummary,
   NoteTemplate,
   NoteTemplateResponse,
+  GitCommit,
+  GitHistory,
   Project,
   ProjectPayload,
   QuickCmd,
@@ -343,6 +345,23 @@ export function saveProjectAgents(name: string, content: string): Promise<Projec
   return request(`/projects/${encodeURIComponent(name)}/agents`, {
     method: 'PUT',
     body: JSON.stringify({ content })
+  })
+}
+
+export function getProjectGit(name: string): Promise<GitHistory> {
+  return request(`/projects/${encodeURIComponent(name)}/git`)
+}
+
+export function saveProjectGit(name: string, commits: GitCommit[]): Promise<GitHistory> {
+  return request(`/projects/${encodeURIComponent(name)}/git`, {
+    method: 'PUT',
+    body: JSON.stringify({ commits })
+  })
+}
+
+export function deleteProjectGit(name: string): Promise<void> {
+  return request(`/projects/${encodeURIComponent(name)}/git?confirm=true`, {
+    method: 'DELETE'
   })
 }
 

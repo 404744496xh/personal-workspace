@@ -8,6 +8,7 @@ class BackupCounts(ApiModel):
     notes: int
     skills: int
     project_agents: int
+    project_git: int = 0
 
 
 class AiTestRequest(ApiModel):

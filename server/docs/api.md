@@ -40,6 +40,9 @@
 | DELETE | `/projects/{name}?confirm=true` | 有未删除待办时 409 |
 | GET | `/projects/{name}/agents` | 项目 AGENTS.md |
 | PUT | `/projects/{name}/agents` | `{content}`，直接覆盖 |
+| GET | `/projects/{name}/git` | 项目 Git 历史 `{project,importedAt,commits}` |
+| PUT | `/projects/{name}/git` | 整体覆盖导入，`{commits:[...]}` |
+| DELETE | `/projects/{name}/git?confirm=true` | 清空项目 Git 历史 |
 
 ```json
 // POST /projects
@@ -55,6 +58,24 @@
 
 `status` 取值：`NOT_STARTED`、`DEV`、`TEST`、`RELEASED`、`MAINTENANCE`、`ARCHIVED`；`ACCEPTED` 兼容为 `ARCHIVED`。
 传 `statusHistory` 时，最后一项状态必须等于 `status`，日期按顺序、相邻不重复。
+
+Git 历史每条提交为 `{hash, parents, author, authoredAt, subject, refs}`，最多 2000 条；按 hash 去重并按作者时间倒序保存，`importedAt` 由服务端维护：
+
+```json
+// PUT /projects/{name}/git
+{
+  "commits": [
+    {
+      "hash": "55660d98751e0f02952acc6ad68afccc236c836f",
+      "parents": ["7f9852ef268b01b8058358c800d12f30fa11b555"],
+      "author": "xiahan",
+      "authoredAt": "2026-12-11T15:05:15+08:00",
+      "subject": "chore: 归档 0.6.292 已上线改动",
+      "refs": ["HEAD -> feat/standalone-server"]
+    }
+  ]
+}
+```
 
 ## 待办 `/todos`
 
@@ -155,7 +176,7 @@ GET /changes?since=0&limit=200
 ## 备份 `/backup`
 
 - `GET /backup` → zip（`manifest.json` + `data.ndjson` + `attachments/`）
-- `POST /backup?replace=true` → multipart `file`，返回六类计数；`replace=true` 先清空当前用户数据
+- `POST /backup?replace=true` → multipart `file`，返回各类计数（待办、项目、命令、文档、Skill、AGENTS、Git 历史）；`replace=true` 先清空当前用户数据
 
 ## 图片 `/images`
 

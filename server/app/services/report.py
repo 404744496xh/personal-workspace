@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.errors import ApiError
 from app.config import get_settings
 from app.db import parse_iso_datetime
+from app.models.git_history import ProjectGitHistory
 from app.models.note import Note
 from app.models.project import Project
 from app.models.todo import Todo
@@ -107,6 +108,19 @@ def _brief(text: str | None, limit: int = 200) -> str:
     return value[:limit]
 
 
+def _commit_date(commit: dict) -> date | None:
+    parsed = parse_iso_datetime(str(commit.get("authoredAt") or ""))
+    return parsed.date() if parsed else None
+
+
+def _commit_line(commit: dict) -> str:
+    day = _commit_date(commit)
+    author = str(commit.get("author") or "").strip()
+    subject = _brief(str(commit.get("subject") or ""), 160)
+    parts = [day.isoformat() if day else "", author, subject]
+    return "- " + " ".join(part for part in parts if part)
+
+
 def _todo_line(todo: Todo) -> str:
     parts = [todo.title]
     if todo.detail:
@@ -128,6 +142,7 @@ def build_prompt(
     todos: list[Todo],
     projects: list[Project],
     notes: list[Note],
+    git_histories: list[ProjectGitHistory],
 ) -> str:
     archived = {
         project.name
@@ -167,6 +182,21 @@ def build_prompt(
 
     active_notes = [n for n in source_notes if _in_period(n.updated_at.date(), start, end)]
 
+    git_by_project: dict[str, list[dict]] = {}
+    for row in git_histories:
+        if row.project not in titles:
+            continue
+        commits = [
+            commit
+            for commit in (row.commits or [])
+            if isinstance(commit, dict) and _in_period(_commit_date(commit), start, end)
+        ]
+        if commits:
+            git_by_project[row.project] = sorted(
+                commits, key=lambda commit: _commit_date(commit) or date.min, reverse=True
+            )
+    git_count = sum(len(items) for items in git_by_project.values())
+
     def group(items: list[Todo]) -> dict[str, list[Todo]]:
         result: dict[str, list[Todo]] = {}
         for todo in items:
@@ -191,7 +221,7 @@ def build_prompt(
     lines.append("统计口径：新增按创建时间；完成按完成时间；不用处理按标记时间（缺失时按创建时间）。")
     lines.append(
         f"数据规模：待办 {len(report_todos)} 条，活跃项目 {len(active_projects)} 个，"
-        f"文档 {len(active_notes)} 篇。"
+        f"文档 {len(active_notes)} 篇，代码提交 {git_count} 次。"
     )
     lines.append("")
     lines.append("一、按项目的周期动态")
@@ -268,6 +298,11 @@ def build_prompt(
             for note in recent:
                 summary = _brief(note.summary or "", 160)
                 lines.append(f"  - {note.title}" + (f"：{summary}" if summary else ""))
+        project_commits = git_by_project.get(project.name, [])
+        if project_commits:
+            limit = 40 if view == "year" else 20
+            lines.append(f"- 本周期代码提交（{len(project_commits)}）：")
+            lines.extend("  " + _commit_line(commit) for commit in project_commits[:limit])
         lines.append("")
 
     unclassified = (
@@ -377,9 +412,16 @@ async def generate(
             select(Note).where(Note.owner == owner).order_by(Note.updated_at.desc())
         )
     )
+    git_histories = list(
+        await session.scalars(
+            select(ProjectGitHistory).where(ProjectGitHistory.owner == owner)
+        )
+    )
 
     header = _header(settings.report_group_name, view, start, end)
-    prompt = build_prompt(view, start, end, reporter, header, todos, projects, notes)
+    prompt = build_prompt(
+        view, start, end, reporter, header, todos, projects, notes, git_histories
+    )
     client = AiClient.from_settings_row(settings.model_dump(), get_settings())
     content = await client.chat(
         [

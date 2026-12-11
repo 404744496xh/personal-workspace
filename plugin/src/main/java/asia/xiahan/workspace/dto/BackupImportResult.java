@@ -6,6 +6,7 @@ public record BackupImportResult(
     int commands,
     int notes,
     int skills,
-    int projectAgents
+    int projectAgents,
+    int projectGit
 ) {
 }

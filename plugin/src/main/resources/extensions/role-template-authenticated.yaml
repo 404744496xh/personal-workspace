@@ -10,5 +10,5 @@ metadata:
     rbac.authorization.halo.run/module: "个人工作台"
 rules:
   - apiGroups: ["api.workspace.halo.run"]
-    resources: ["todos", "projects", "projects/modules", "projects/agents", "commands", "notes", "skills", "skills/projects", "skills/import", "skills/download", "skills/file", "skills/files", "images", "search", "report", "backup", "changes"]
+    resources: ["todos", "projects", "projects/modules", "projects/agents", "projects/git", "commands", "notes", "skills", "skills/projects", "skills/import", "skills/download", "skills/file", "skills/files", "images", "search", "report", "backup", "changes"]
     verbs: ["get", "list", "create", "update", "delete"]

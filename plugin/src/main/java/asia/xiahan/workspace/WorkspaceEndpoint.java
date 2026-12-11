@@ -11,6 +11,8 @@ import asia.xiahan.workspace.dto.ModuleRenameRequest;
 import asia.xiahan.workspace.dto.NoteUpsertRequest;
 import asia.xiahan.workspace.dto.NoteSummary;
 import asia.xiahan.workspace.dto.NoteView;
+import asia.xiahan.workspace.dto.ProjectGitRequest;
+import asia.xiahan.workspace.dto.ProjectGitView;
 import asia.xiahan.workspace.dto.ProjectUpsertRequest;
 import asia.xiahan.workspace.dto.ProjectView;
 import asia.xiahan.workspace.dto.QuickCmdUpsertRequest;
@@ -76,6 +78,7 @@ public class WorkspaceEndpoint implements CustomEndpoint {
     private static final int MAX_NOTE_BODY = 256 * 1024;
     private static final int MAX_SKILL_BODY = 300 * 1024;
     private static final int MAX_AGENTS_BODY = 256 * 1024;
+    private static final int MAX_GIT_BODY = 2 * 1024 * 1024;
     private static final long MAX_BACKUP_ZIP_BYTES = 512L * 1024 * 1024;
     private static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
     private static final String ATTACHMENT_POLICY = "default-policy";
@@ -127,6 +130,9 @@ public class WorkspaceEndpoint implements CustomEndpoint {
             .DELETE("/projects/{name}", this::deleteProject)
             .GET("/projects/{name}/agents", this::getProjectAgents)
             .PUT("/projects/{name}/agents", this::saveProjectAgents)
+            .GET("/projects/{name}/git", this::getProjectGit)
+            .PUT("/projects/{name}/git", this::saveProjectGit)
+            .DELETE("/projects/{name}/git", this::deleteProjectGit)
             .GET("/commands", this::listCommands)
             .GET("/commands/{name}", this::getCommand)
             .POST("/commands", this::createCommand)
@@ -621,6 +627,35 @@ public class WorkspaceEndpoint implements CustomEndpoint {
                 .flatMap(body -> dataAccess.saveProjectAgents(username, name, body.content()))
                 .map(AgentsView::of)
                 .flatMap(WorkspaceEndpoint::okJson);
+        }));
+    }
+
+    private Mono<ServerResponse> getProjectGit(ServerRequest request) {
+        return handle(currentUser.requireUsername().flatMap(username -> {
+            var name = requireValidName(request);
+            return dataAccess.getProject(username, name)
+                .then(dataAccess.findProjectGit(username, name))
+                .map(git -> ProjectGitView.of(name, git))
+                .defaultIfEmpty(ProjectGitView.empty(name))
+                .flatMap(WorkspaceEndpoint::okJson);
+        }));
+    }
+
+    private Mono<ServerResponse> saveProjectGit(ServerRequest request) {
+        return handle(currentUser.requireUsername().flatMap(username -> {
+            var name = requireValidName(request);
+            return readBody(request, ProjectGitRequest.class, MAX_GIT_BODY)
+                .flatMap(body -> dataAccess.saveProjectGit(username, name, body.commits()))
+                .map(git -> ProjectGitView.of(name, git))
+                .flatMap(WorkspaceEndpoint::okJson);
+        }));
+    }
+
+    private Mono<ServerResponse> deleteProjectGit(ServerRequest request) {
+        return handle(currentUser.requireUsername().flatMap(username -> {
+            var name = requireValidName(request);
+            requireConfirm(request);
+            return dataAccess.deleteProjectGit(username, name).then(noContent());
         }));
     }
 

@@ -1,5 +1,6 @@
 package asia.xiahan.workspace.dto;
 
+import asia.xiahan.workspace.WorkspaceProjectGit;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -15,6 +16,7 @@ public record BackupPayload(
     @Valid @Size(max = 3000) List<BackupNote> notes,
     @Valid @Size(max = 500) List<BackupSkill> skills,
     @Valid @Size(max = 500) List<BackupAgents> projectAgents,
+    @Valid @Size(max = 500) List<BackupProjectGit> projectGit,
     @Valid BackupSettings settings,
     @Valid @Size(max = 20) List<BackupNoteTemplate> noteTemplates
 ) {
@@ -113,6 +115,13 @@ public record BackupPayload(
         @NotBlank @Size(max = 64) String project,
         @Size(max = 200000) String content,
         @Size(max = 40) String updatedAt
+    ) {
+    }
+
+    public record BackupProjectGit(
+        @NotBlank @Size(max = 64) String project,
+        @Size(max = 40) String importedAt,
+        @Valid @Size(max = 2000) List<WorkspaceProjectGit.Commit> commits
     ) {
     }
 

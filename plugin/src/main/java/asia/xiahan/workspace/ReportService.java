@@ -7,6 +7,7 @@ import asia.xiahan.workspace.dto.ReportResponse;
 import asia.xiahan.workspace.dto.WorkspaceSettingsView;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
@@ -101,11 +102,12 @@ public class ReportService {
                 Mono.zip(
                         dataAccess.listAllTodos(owner).collectList(),
                         dataAccess.listProjects(owner).collectList(),
-                        dataAccess.listNotes(owner).collectList())
+                        dataAccess.listNotes(owner).collectList(),
+                        dataAccess.listProjectGit(owner).collectList())
                     .flatMap(tuple -> {
                         var prompt = buildPrompt(view, start, end, reporter,
                             reportHeader(settings.reportGroupName(), view, start, end),
-                            tuple.getT1(), tuple.getT2(), tuple.getT3());
+                            tuple.getT1(), tuple.getT2(), tuple.getT3(), tuple.getT4());
                         var todoName = reportTodoName(tuple.getT1(), view,
                             preferredTodo(settings, view));
                         return ai.chat(owner, systemPrompt(requirementsFor(settings),
@@ -234,7 +236,7 @@ public class ReportService {
 
     private String buildPrompt(String view, LocalDate start, LocalDate end, String owner,
         String header, List<WorkspaceTodo> todos, List<WorkspaceProject> projects,
-        List<WorkspaceNote> notes) {
+        List<WorkspaceNote> notes, List<WorkspaceProjectGit> gitHistories) {
         // 已归档或标记「不参与汇报」的项目不进入任何报告素材
         var archivedProjectNames = projects.stream()
             .filter(project -> project.getMetadata() != null
@@ -348,6 +350,25 @@ public class ReportService {
                     .limit(MAX_RECENT_NOTES)
                     .toList())));
 
+        var gitByProject = new LinkedHashMap<String, List<WorkspaceProjectGit.Commit>>();
+        for (var history : gitHistories) {
+            if (history.getSpec() == null) continue;
+            var projectName = history.getSpec().getProject();
+            if (projectName == null || !projectTitles.containsKey(projectName)) continue;
+            var commits = history.getSpec().getCommits() == null
+                ? List.<WorkspaceProjectGit.Commit>of()
+                : history.getSpec().getCommits().stream()
+                    .filter(commit -> inPeriod(gitCommitDate(commit), start, end))
+                    .sorted(Comparator.comparing(
+                        (WorkspaceProjectGit.Commit commit) -> gitCommitDate(commit),
+                        Comparator.nullsLast(Comparator.reverseOrder())))
+                    .toList();
+            if (!commits.isEmpty()) {
+                gitByProject.put(projectName, commits);
+            }
+        }
+        var gitCommitCount = gitByProject.values().stream().mapToInt(List::size).sum();
+
         var builder = new StringBuilder();
         if (header != null && !header.isBlank()) {
             builder.append("报告抬头：").append(header).append("\n");
@@ -360,7 +381,8 @@ public class ReportService {
             .append("报告人：").append(owner).append("\n")
             .append("统计口径：新增按创建时间；完成按完成时间；不用处理按标记时间（缺失时按创建时间）。\n")
             .append("数据规模：待办 ").append(reportTodos.size()).append(" 条，活跃项目 ")
-            .append(activeProjects.size()).append(" 个，文档 ").append(activeNotes.size()).append(" 篇。\n\n")
+            .append(activeProjects.size()).append(" 个，文档 ").append(activeNotes.size())
+            .append(" 篇，代码提交 ").append(gitCommitCount).append(" 次。\n\n")
             .append("一、按项目的周期动态\n");
 
         var activeProjectIds = projectTitles.keySet();
@@ -385,6 +407,8 @@ public class ReportService {
                 openByProject.getOrDefault(name, List.of()),
                 notesByProject.getOrDefault(name, List.of()),
                 recentNotesByProject.getOrDefault(name, List.of()),
+                gitByProject.getOrDefault(name, List.of()),
+                "year".equals(view) ? 40 : 20,
                 progressByProject.getOrDefault(name, ""),
                 projectTitles);
         }
@@ -430,7 +454,8 @@ public class ReportService {
         List<WorkspaceTodo> created,
         List<WorkspaceTodo> completed, List<WorkspaceTodo> dismissed,
         List<WorkspaceTodo> open, List<WorkspaceNote> notes,
-        List<WorkspaceNote> recentNotes, String progress,
+        List<WorkspaceNote> recentNotes, List<WorkspaceProjectGit.Commit> commits,
+        int commitLimit, String progress,
         Map<String, String> projectTitles) {
         var spec = project.getSpec();
         builder.append(index).append(". ").append(spec.getTitle())
@@ -459,6 +484,35 @@ public class ReportService {
         builder.append('\n');
         appendProjectPeriod(builder, created, completed, dismissed, open, notes,
             recentNotes, projectTitles);
+        appendGitCommits(builder, commits, commitLimit);
+    }
+
+    private static void appendGitCommits(StringBuilder builder,
+        List<WorkspaceProjectGit.Commit> commits, int limit) {
+        if (commits == null || commits.isEmpty()) return;
+        builder.append("   本周期代码提交（").append(commits.size()).append("）：\n");
+        for (var commit : commits.subList(0, Math.min(limit, commits.size()))) {
+            var date = gitCommitDate(commit);
+            builder.append("   - ");
+            if (date != null) builder.append(date).append(' ');
+            if (commit.getAuthor() != null && !commit.getAuthor().isBlank()) {
+                builder.append(commit.getAuthor().trim()).append(' ');
+            }
+            builder.append(clip(commit.getSubject() == null ? "" : commit.getSubject(), 160))
+                .append('\n');
+        }
+    }
+
+    private static LocalDate gitCommitDate(WorkspaceProjectGit.Commit commit) {
+        if (commit == null || commit.getAuthoredAt() == null
+            || commit.getAuthoredAt().isBlank()) {
+            return null;
+        }
+        try {
+            return OffsetDateTime.parse(commit.getAuthoredAt().trim()).toLocalDate();
+        } catch (DateTimeParseException error) {
+            return null;
+        }
     }
 
     private static void appendProjectPeriod(StringBuilder builder,

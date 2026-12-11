@@ -5,11 +5,12 @@
 
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.errors import ApiError
 from app.db import isoformat, utcnow
+from app.models.git_history import ProjectGitHistory
 from app.models.project import Project
 from app.models.todo import Todo
 from app.schemas.project import ProjectUpsertRequest
@@ -190,6 +191,11 @@ async def delete_project(session: AsyncSession, owner: str, name: str) -> None:
     if count:
         raise ApiError.conflict(f"该项目下还有 {count} 个待办，请先移动或删除待办")
     name_copy = project.name
+    await session.execute(
+        delete(ProjectGitHistory).where(
+            ProjectGitHistory.owner == owner, ProjectGitHistory.project == name
+        )
+    )
     await session.delete(project)
     await session.commit()
     await append_change(session, owner, "project", name_copy, deleted=True)

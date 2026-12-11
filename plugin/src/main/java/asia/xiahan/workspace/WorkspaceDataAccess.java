@@ -24,6 +24,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -487,7 +488,10 @@ public class WorkspaceDataAccess {
                         return Mono.error(ApiException.conflict(
                             "该项目下还有 " + count + " 个待办，请先移动或删除待办"));
                     }
-                    return client.delete(project).thenReturn(project);
+                    return findProjectGit(owner, name)
+                        .flatMap(client::delete)
+                        .then(client.delete(project))
+                        .thenReturn(project);
                 }))
             .flatMap(project -> appendChange(owner, "project", project.getMetadata().getName(),
                 true, Instant.now().toString(), null))
@@ -853,6 +857,88 @@ public class WorkspaceDataAccess {
             .onErrorMap(OptimisticLockingFailureException.class, error -> ApiException.conflict());
     }
 
+    // ---- project git history ----
+
+    public Flux<WorkspaceProjectGit> listProjectGit(String owner) {
+        return listOwned(WorkspaceProjectGit.class, owner, CREATED_DESC);
+    }
+
+    public Mono<WorkspaceProjectGit> findProjectGit(String owner, String project) {
+        return listProjectGit(owner)
+            .filter(git -> git.getSpec() != null
+                && project.equals(git.getSpec().getProject()))
+            .next();
+    }
+
+    public Mono<WorkspaceProjectGit> saveProjectGit(String owner, String project,
+        List<WorkspaceProjectGit.Commit> commits) {
+        var normalized = normalizeGitCommits(commits);
+        return getProject(owner, project)
+            .flatMap(found -> findProjectGit(owner, project)
+                .flatMap(existing -> {
+                    existing.getSpec().setCommits(normalized);
+                    existing.getSpec().setImportedAt(Instant.now().toString());
+                    return client.update(existing);
+                })
+                .switchIfEmpty(Mono.defer(() -> {
+                    var git = new WorkspaceProjectGit();
+                    git.setMetadata(newMetadata());
+                    var spec = new WorkspaceProjectGit.Spec();
+                    spec.setOwner(owner);
+                    spec.setProject(project);
+                    spec.setImportedAt(Instant.now().toString());
+                    spec.setCommits(normalized);
+                    git.setSpec(spec);
+                    return client.create(git);
+                })))
+            .onErrorMap(OptimisticLockingFailureException.class, error -> ApiException.conflict());
+    }
+
+    public Mono<Void> deleteProjectGit(String owner, String project) {
+        return getProject(owner, project)
+            .then(findProjectGit(owner, project))
+            .flatMap(client::delete)
+            .then();
+    }
+
+    private static List<WorkspaceProjectGit.Commit> normalizeGitCommits(
+        List<WorkspaceProjectGit.Commit> commits) {
+        var unique = new LinkedHashMap<String, WorkspaceProjectGit.Commit>();
+        for (var commit : commits) {
+            if (commit == null || commit.getHash() == null || commit.getHash().isBlank()) {
+                throw ApiException.badRequest("提交 hash 不能为空");
+            }
+            var hash = commit.getHash().trim().toLowerCase(Locale.ROOT);
+            commit.setHash(hash);
+            if (commit.getParents() != null) {
+                commit.setParents(commit.getParents().stream()
+                    .filter(parent -> parent != null && !parent.isBlank())
+                    .map(parent -> parent.trim().toLowerCase(Locale.ROOT))
+                    .distinct()
+                    .toList());
+            }
+            commit.setAuthor(commit.getAuthor() == null ? "" : commit.getAuthor().trim());
+            commit.setSubject(commit.getSubject() == null ? "" : commit.getSubject().trim());
+            commit.setRefs(commit.getRefs() == null ? List.of() : commit.getRefs().stream()
+                .filter(ref -> ref != null && !ref.isBlank())
+                .distinct()
+                .toList());
+            var authoredAt = commit.getAuthoredAt() == null ? "" : commit.getAuthoredAt().trim();
+            try {
+                OffsetDateTime.parse(authoredAt);
+            } catch (DateTimeParseException error) {
+                throw ApiException.badRequest("提交时间格式不合法");
+            }
+            commit.setAuthoredAt(authoredAt);
+            unique.put(hash, commit);
+        }
+        return unique.values().stream()
+            .sorted(Comparator.comparing(
+                commit -> OffsetDateTime.parse(commit.getAuthoredAt()),
+                Comparator.reverseOrder()))
+            .toList();
+    }
+
     public Mono<List<SearchHit>> search(String owner, String keyword) {
         var needle = keyword.toLowerCase(Locale.ROOT);
         if (needle.isEmpty()) {
@@ -1032,6 +1118,13 @@ public class WorkspaceDataAccess {
             agents.getSpec().getUpdatedAt());
     }
 
+    public BackupPayload.BackupProjectGit toBackupProjectGit(WorkspaceProjectGit git) {
+        return new BackupPayload.BackupProjectGit(
+            git.getSpec().getProject(),
+            git.getSpec().getImportedAt(),
+            git.getSpec().getCommits() == null ? List.of() : git.getSpec().getCommits());
+    }
+
     public Mono<BackupImportResult> importBackup(String owner, BackupPayload payload,
         boolean replace) {
         if (!"1".equals(payload.version())) {
@@ -1202,6 +1295,20 @@ public class WorkspaceDataAccess {
             agents.setSpec(spec);
             agentsList.add(agents);
         }
+        var gitList = new ArrayList<WorkspaceProjectGit>();
+        for (var source : nullSafe(payload.projectGit())) {
+            var mapped = projectNames.get(source.project());
+            if (mapped == null) continue;
+            var git = new WorkspaceProjectGit();
+            git.setMetadata(newMetadata());
+            var spec = new WorkspaceProjectGit.Spec();
+            spec.setOwner(owner);
+            spec.setProject(mapped);
+            spec.setImportedAt(parseInstantOrNow(source.importedAt()));
+            spec.setCommits(normalizeGitCommits(nullSafe(source.commits())));
+            git.setSpec(spec);
+            gitList.add(git);
+        }
         Mono<Void> deletion = replace
             ? deleteAllOwned(WorkspaceTodo.class, owner)
                 .then(deleteAllOwned(WorkspaceProject.class, owner))
@@ -1209,6 +1316,7 @@ public class WorkspaceDataAccess {
                 .then(deleteAllOwned(WorkspaceNote.class, owner))
                 .then(deleteAllOwned(WorkspaceSkill.class, owner))
                 .then(deleteAllOwned(WorkspaceProjectAgents.class, owner))
+                .then(deleteAllOwned(WorkspaceProjectGit.class, owner))
             : Mono.empty();
         return deletion
             .thenMany(Flux.fromIterable(projects).concatMap(client::create))
@@ -1217,8 +1325,10 @@ public class WorkspaceDataAccess {
             .thenMany(Flux.fromIterable(notes).concatMap(client::create))
             .thenMany(Flux.fromIterable(skills).concatMap(client::create))
             .thenMany(Flux.fromIterable(agentsList).concatMap(client::create))
+            .thenMany(Flux.fromIterable(gitList).concatMap(client::create))
             .then(Mono.fromSupplier(() -> new BackupImportResult(todos.size(), projects.size(),
-                commands.size(), notes.size(), skills.size(), agentsList.size())));
+                commands.size(), notes.size(), skills.size(), agentsList.size(),
+                gitList.size())));
     }
 
     private static String serialize(Object view) {
