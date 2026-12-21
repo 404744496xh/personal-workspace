@@ -1,0 +1,1297 @@
+"""备份导出与导入。
+
+包结构与插件 v2 一致：manifest.json + data.ndjson + attachments/。
+导入时项目名整体重映射，避免和现有数据撞 name。
+"""
+
+import hashlib
+import io
+import json
+import mimetypes
+import re
+import zipfile
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings as get_app_settings
+from app.core.db import isoformat, utcnow
+from app.core.errors import ApiError
+from app.core.object_store import AttachmentStore, LocalAttachmentStore
+from app.core.storage import Storage
+from app.modules.apis.models import ApiCallHistory, ApiRequest
+from app.modules.apis.schemas import (
+    ApiAuthConfig,
+    ApiFormField,
+    ApiRequestDocs,
+    KeyValueItem,
+    normalize_body_type,
+    normalize_method,
+)
+from app.modules.apis.service import normalize_auth, normalize_form_fields, normalize_items
+from app.modules.attachments import service as attachment_service
+from app.modules.backup.models import WorkspaceBackup
+from app.modules.backup.schemas import BackupCounts, BackupSnapshotView
+from app.modules.commands.models import QuickCommand
+from app.modules.commands.service import (
+    list_commands,
+)
+from app.modules.diagrams.models import Diagram
+from app.modules.notebook import transfer as notebook_transfer
+from app.modules.notebook.models import (
+    NotebookDiagram,
+    NotebookFolder,
+    NotebookItem,
+    NotebookNote,
+)
+from app.modules.notes.models import Note, NoteTemplateSet
+from app.modules.notes.service import list_notes
+from app.modules.projects.models import Project, ProjectAgents, ProjectGitHistory
+from app.modules.projects.schemas import ProjectEnvironmentAuth, default_environments
+from app.modules.projects.service import list_projects
+from app.modules.projects.views import project_view
+from app.modules.settings.models import WorkspaceSettings
+from app.modules.settings.service import get_settings
+from app.modules.skills.models import Skill
+from app.modules.skills.service import list_skills, skill_view
+from app.modules.todos.models import Todo
+from app.modules.todos.service import list_todos
+from app.modules.todos.views import todo_view
+from app.modules.wiki.models import ProjectWiki
+
+FORMAT = "personal-workspace-backup"
+VERSION = "2"
+# 新附件 URL /attachments/{uuid}；兼容插件的 /upload/ 和本服务的 /uploads/
+ATTACHMENT_PATTERN = re.compile(r"/attachments/([0-9a-fA-F-]{36})")
+UPLOAD_PATTERN = re.compile(r"/uploads?/([A-Za-z0-9._-]+)")
+MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024
+MAX_ATTACHMENTS = 2000
+
+
+def _ndjson(entries: list[dict]) -> str:
+    return "\n".join(json.dumps(entry, ensure_ascii=False) for entry in entries)
+
+
+def _unique_upload_name(storage: Storage, raw: str | None) -> str:
+    """导入附件时避免覆盖已有同名文件，冲突就加后缀。"""
+    name = (raw or "").strip() or uuid4().hex
+    if not storage.exists(f"uploads/{name}"):
+        return name
+    stem, dot, ext = name.rpartition(".")
+    if not dot:
+        stem, ext = name, ""
+    suffix = uuid4().hex[:8]
+    return f"{stem}-{suffix}.{ext}" if ext else f"{stem}-{suffix}"
+
+
+async def _collect_attachments(
+    session: AsyncSession,
+    owner: str,
+    notes: list[Note | NotebookNote],
+    storage: Storage,
+    store: AttachmentStore | None = None,
+) -> tuple[list[dict], list[str]]:
+    target = store or LocalAttachmentStore(storage)
+    entries: list[dict] = []
+    seen: set[str] = set()
+    warnings: list[str] = []
+
+    def add(
+        url: str,
+        filename: str,
+        media_type: str,
+        data: bytes,
+        attachment_id: str | None = None,
+    ) -> None:
+        if len(data) > MAX_ATTACHMENT_BYTES:
+            warnings.append(f"附件过大已跳过：{filename}")
+            return
+        digest = hashlib.sha256(data).hexdigest()
+        item = {
+            "path": f"attachments/{digest}",
+            "url": url,
+            "filename": filename,
+            "mediaType": media_type,
+            "size": len(data),
+            "sha256": digest,
+            "_data": data,
+        }
+        if attachment_id:
+            item["attachmentId"] = attachment_id
+        entries.append(item)
+
+    for note in notes:
+        content = note.content or ""
+        for attachment_id in ATTACHMENT_PATTERN.findall(content):
+            url = f"/attachments/{attachment_id}"
+            if url in seen:
+                continue
+            seen.add(url)
+            row = await attachment_service.find(session, owner, attachment_id)
+            if row is None:
+                warnings.append(f"附件不存在：{url}")
+                continue
+            try:
+                data = await attachment_service.read(target, row)
+            except ApiError:
+                warnings.append(f"附件文件缺失：{url}")
+                continue
+            add(url, row.filename, row.content_type, data, row.id)
+
+        for filename in UPLOAD_PATTERN.findall(content):
+            url = f"/uploads/{filename}"
+            if url in seen:
+                continue
+            seen.add(url)
+            row = await attachment_service.find_legacy(session, owner, filename)
+            if row is not None:
+                try:
+                    data = await attachment_service.read(target, row)
+                except ApiError:
+                    warnings.append(f"附件文件缺失：{url}")
+                    continue
+                add(url, row.filename, row.content_type, data, row.id)
+                continue
+            if not storage.exists(f"uploads/{filename}"):
+                warnings.append(f"附件缺失：{filename}")
+                continue
+            data = storage.read(f"uploads/{filename}")
+            add(
+                url,
+                filename,
+                mimetypes.guess_type(filename)[0] or "application/octet-stream",
+                data,
+            )
+    return entries, warnings
+
+
+async def export_zip(
+    session: AsyncSession,
+    owner: str,
+    storage: Storage,
+    store: AttachmentStore | None = None,
+    local_folders: list[dict] | None = None,
+) -> bytes:
+    projects = await list_projects(session, owner)
+    todos, _ = await list_todos(session, owner, "", "ALL", "", 1, 10_000)
+    commands = await list_commands(session, owner)
+    api_requests = list(
+        await session.scalars(select(ApiRequest).where(ApiRequest.owner == owner))
+    )
+    work_notes = await list_notes(session, owner, "")
+    study_notes = list(
+        await session.scalars(
+            select(NotebookNote).where(NotebookNote.owner == owner)
+        )
+    )
+    notes = [*work_notes, *study_notes]
+    work_diagrams = list(
+        await session.scalars(select(Diagram).where(Diagram.owner == owner))
+    )
+    study_diagrams = list(
+        await session.scalars(
+            select(NotebookDiagram).where(NotebookDiagram.owner == owner)
+        )
+    )
+    diagrams = [*work_diagrams, *study_diagrams]
+    notebook_folders = list(
+        await session.scalars(
+            select(NotebookFolder)
+            .where(NotebookFolder.owner == owner)
+            .order_by(NotebookFolder.position.asc(), NotebookFolder.created_at.asc())
+        )
+    )
+    notebook_items = list(
+        await session.scalars(select(NotebookItem).where(NotebookItem.owner == owner))
+    )
+    # 内置技能是全局只读的，不进个人备份，避免每份备份背上 archify 整包
+    skills = await list_skills(session, owner, "", "", include_builtin=False)
+    agents = list(
+        await session.scalars(
+            select(ProjectAgents).where(ProjectAgents.owner == owner)
+        )
+    )
+    git_histories = list(
+        await session.scalars(
+            select(ProjectGitHistory).where(ProjectGitHistory.owner == owner)
+        )
+    )
+    wiki_pages = list(
+        await session.scalars(
+            select(ProjectWiki).where(ProjectWiki.owner == owner)
+        )
+    )
+    settings = await get_settings(session, owner)
+    templates_row = await session.scalar(
+        select(NoteTemplateSet).where(NoteTemplateSet.owner == owner)
+    )
+
+    attachments, warnings = await _collect_attachments(
+        session, owner, notes, storage, store
+    )
+    entries: list[dict] = []
+    for project in projects:
+        entries.append({"type": "project", "data": project_view(project).model_dump(by_alias=True)})
+    for todo in todos:
+        data = todo_view(todo).model_dump(by_alias=True)
+        # 循环任务的系列标识不在 API 契约里，但备份必须保留，否则导入后无法续期
+        data["seriesId"] = todo.series_id
+        data["generatedFrom"] = todo.generated_from
+        entries.append({"type": "todo", "data": data})
+    for command in commands:
+        entries.append(
+            {
+                "type": "command",
+                "data": {
+                    "name": command.name,
+                    "title": command.title,
+                    "command": command.command,
+                    "note": command.note,
+                    "category": command.category,
+                    "project": command.project,
+                    "tags": list(command.tags or []),
+                },
+            }
+        )
+    for note in work_notes:
+        entries.append(
+            {
+                "type": "note",
+                "data": {
+                    "name": note.name,
+                    "title": note.title,
+                    "content": note.content,
+                    "summary": note.summary,
+                    "tags": list(note.tags or []),
+                    "project": note.project,
+                    "module": note.module,
+                    "todos": list(note.todos or []),
+                    "purpose": "work",
+                    "updatedAt": isoformat(note.updated_at),
+                },
+            }
+        )
+    for note in study_notes:
+        entries.append(
+            {
+                "type": "note",
+                "data": {
+                    "name": note.name,
+                    "title": note.title,
+                    "content": note.content,
+                    "summary": note.summary,
+                    "purpose": "study",
+                    "updatedAt": isoformat(note.updated_at),
+                },
+            }
+        )
+    for item in api_requests:
+        entries.append(
+            {
+                "type": "apiRequest",
+                "data": {
+                    "name": item.name,
+                    "title": item.title,
+                    "project": item.project,
+                    "groupName": item.group_name,
+                    "method": item.method,
+                    "url": item.url or "",
+                    "environment": item.environment,
+                    "params": list(item.params or []),
+                    "headers": list(item.headers or []),
+                    "bodyType": item.body_type or "none",
+                    "body": item.body or "",
+                    "formFields": list(item.form_fields or []),
+                    "auth": dict(item.auth or {}),
+                    "docs": dict(item.docs or {}),
+                    "source": item.source or "MANUAL",
+                    "sourceKey": item.source_key,
+                    "sourceUrl": item.source_url,
+                    "updatedAt": isoformat(item.updated_at),
+                },
+            }
+        )
+    for diagram in work_diagrams:
+        entries.append(
+            {
+                "type": "diagram",
+                "data": {
+                    "name": diagram.name,
+                    "title": diagram.title,
+                    "scene": diagram.scene or "",
+                    "project": diagram.project,
+                    "module": diagram.module,
+                    "todos": list(diagram.todos or []),
+                    "purpose": "work",
+                    "updatedAt": isoformat(diagram.updated_at),
+                },
+            }
+        )
+    for diagram in study_diagrams:
+        entries.append(
+            {
+                "type": "diagram",
+                "data": {
+                    "name": diagram.name,
+                    "title": diagram.title,
+                    "scene": diagram.scene or "",
+                    "purpose": "study",
+                    "updatedAt": isoformat(diagram.updated_at),
+                },
+            }
+        )
+    for folder in notebook_folders:
+        entries.append(
+            {
+                "type": "notebookFolder",
+                "data": {
+                    "id": folder.id,
+                    "title": folder.title,
+                    "parentId": folder.parent_id,
+                    "position": folder.position,
+                },
+            }
+        )
+    for placement in notebook_items:
+        entries.append(
+            {
+                "type": "notebookItem",
+                "data": {
+                    "kind": placement.kind,
+                    "name": placement.name,
+                    "folderId": placement.folder_id,
+                },
+            }
+        )
+    for skill in skills:
+        entries.append({"type": "skill", "data": skill_view(skill)})
+    for item in agents:
+        entries.append(
+            {
+                "type": "agents",
+                "data": {
+                    "project": item.project,
+                    "content": item.content,
+                    "updatedAt": isoformat(item.updated_at),
+                },
+            }
+        )
+    for item in git_histories:
+        entries.append(
+            {
+                "type": "git",
+                "data": {
+                    "project": item.project,
+                    "repo": item.repo or "",
+                    "importedAt": isoformat(item.imported_at),
+                    "commits": list(item.commits or []),
+                },
+            }
+        )
+    for item in wiki_pages:
+        entries.append(
+            {
+                "type": "wiki",
+                "data": {
+                    "project": item.project,
+                    "slug": item.slug,
+                    "title": item.title,
+                    "kind": item.kind,
+                    "module": item.module,
+                    "summary": item.summary,
+                    "html": item.html or "",
+                    "repo": item.repo or "",
+                    "revision": item.revision,
+                    "generatedAt": isoformat(item.generated_at),
+                    "updatedAt": isoformat(item.updated_at),
+                },
+            }
+        )
+    entries.append({"type": "settings", "data": settings.model_dump(by_alias=True)})
+    if templates_row is not None and templates_row.templates is not None:
+        for template in templates_row.templates:
+            entries.append({"type": "noteTemplate", "data": template})
+
+    manifest = {
+        "format": FORMAT,
+        "version": VERSION,
+        "exportedAt": isoformat(utcnow()),
+        # 对外可访问根地址，导入时用来还原绝对图片链接
+        "baseUrl": get_app_settings().public_base_url.strip().rstrip("/"),
+        "counts": {
+            "projects": len(projects),
+            "todos": len(todos),
+            "commands": len(commands),
+            "apiRequests": len(api_requests),
+            "notes": len(notes),
+            "diagrams": len(diagrams),
+            "skills": len(skills),
+            "projectAgents": len(agents),
+            "projectGit": len(git_histories),
+            "wiki": len(wiki_pages),
+            "notebookFolders": len(notebook_folders),
+            "notebookItems": len(notebook_items),
+            "settings": 1,
+            "noteTemplates": len(templates_row.templates or []) if templates_row else 0,
+        },
+        "attachments": [
+            {key: value for key, value in item.items() if not key.startswith("_")}
+            for item in attachments
+        ],
+        "warnings": warnings,
+    }
+    local_folders = local_folders or []
+    if local_folders:
+        manifest["localFolders"] = len(local_folders)
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+        archive.writestr("data.ndjson", _ndjson(entries))
+        for item in attachments:
+            archive.writestr(item["path"], item["_data"])
+        if local_folders:
+            records = []
+            for index, folder in enumerate(local_folders):
+                path = f"local_folders/{index}.zip"
+                archive.writestr(path, folder["data"])
+                records.append({"name": folder.get("name") or "本地文件夹", "file": path})
+            archive.writestr(
+                "local_folders.json", json.dumps(records, ensure_ascii=False)
+            )
+    return buffer.getvalue()
+
+
+def _read_zip(data: bytes) -> tuple[dict, list[dict], zipfile.ZipFile]:
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as error:
+        raise ApiError.bad_request("备份包格式不正确") from error
+    names = set(archive.namelist())
+    if "manifest.json" not in names or "data.ndjson" not in names:
+        raise ApiError.bad_request("备份包缺少 manifest.json 或 data.ndjson")
+    try:
+        manifest = json.loads(archive.read("manifest.json"))
+    except ValueError as error:
+        raise ApiError.bad_request("备份包 manifest 格式不正确") from error
+    if manifest.get("format") != FORMAT or str(manifest.get("version")) != VERSION:
+        raise ApiError.bad_request("不支持的备份包版本")
+    entries: list[dict] = []
+    for line in archive.read("data.ndjson").decode("utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            entries.append(json.loads(line))
+        except ValueError as error:
+            raise ApiError.bad_request("备份数据格式不正确") from error
+    return manifest, entries, archive
+
+
+def _counts_of(entries: list[dict]) -> dict[str, int]:
+    counts = {
+        "projects": 0,
+        "todos": 0,
+        "commands": 0,
+        "apiRequests": 0,
+        "notes": 0,
+        "diagrams": 0,
+        "skills": 0,
+        "projectAgents": 0,
+        "projectGit": 0,
+        "wiki": 0,
+        "notebookFolders": 0,
+        "notebookItems": 0,
+    }
+    mapping = {
+        "project": "projects",
+        "todo": "todos",
+        "command": "commands",
+        "apiRequest": "apiRequests",
+        "note": "notes",
+        "diagram": "diagrams",
+        "skill": "skills",
+        "agents": "projectAgents",
+        "git": "projectGit",
+        "wiki": "wiki",
+        "notebookFolder": "notebookFolders",
+        "notebookItem": "notebookItems",
+    }
+    for entry in entries:
+        key = mapping.get(entry.get("type"))
+        if key:
+            counts[key] += 1
+    return counts
+
+
+async def import_zip(
+    session: AsyncSession,
+    owner: str,
+    data: bytes,
+    replace: bool,
+    storage: Storage,
+    store: AttachmentStore | None = None,
+) -> dict[str, int]:
+    target = store or LocalAttachmentStore(storage)
+    manifest, entries, archive = _read_zip(data)
+    declared = manifest.get("counts") or {}
+    actual = _counts_of(entries)
+    for key, count in actual.items():
+        if key in declared and int(declared[key]) != count:
+            raise ApiError.bad_request("备份包条数与 manifest 不一致")
+
+    # 附件先完整校验，再执行 replace；否则可能清空数据后才发现包有问题
+    attachments = manifest.get("attachments") or []
+    if len(attachments) > MAX_ATTACHMENTS:
+        raise ApiError.bad_request("附件数量超过上限")
+    prepared: list[tuple[dict, bytes]] = []
+    for item in attachments:
+        path = item.get("path") or ""
+        if path not in archive.namelist():
+            continue
+        payload = archive.read(path)
+        if len(payload) > MAX_ATTACHMENT_BYTES:
+            raise ApiError.bad_request("单个附件超过 32MB")
+        digest = item.get("sha256")
+        if digest and hashlib.sha256(payload).hexdigest() != str(digest).lower():
+            raise ApiError.bad_request("附件校验失败")
+        prepared.append((item, payload))
+
+    if replace:
+        for model in (
+            Todo,
+            Note,
+            NotebookNote,
+            Diagram,
+            NotebookDiagram,
+            ApiCallHistory,
+            ApiRequest,
+            QuickCommand,
+            Skill,
+            ProjectAgents,
+            ProjectGitHistory,
+            ProjectWiki,
+            NotebookItem,
+            NotebookFolder,
+            Project,
+        ):
+            await session.execute(delete(model).where(model.owner == owner))
+        await session.commit()
+
+    # 附件落盘，再把正文里的旧 URL 换成新地址；新附件进内容寻址存储，旧格式仍写 uploads/
+    url_map: dict[str, str] = {}
+    for item, payload in prepared:
+        url = str(item.get("url") or "")
+        if item.get("attachmentId") or url.startswith("/attachments/"):
+            row = await attachment_service.save(
+                session,
+                owner,
+                target,
+                str(item.get("filename") or "attachment"),
+                item.get("mediaType"),
+                payload,
+                strict=False,
+            )
+            url_map[url] = attachment_service.url_of(row)
+            continue
+        filename = _unique_upload_name(storage, item.get("filename"))
+        storage.write(f"uploads/{filename}", payload)
+        url_map[url] = f"/uploads/{filename}"
+    # 正文里可能是「旧站点 + 旧路径」的绝对地址，一并映射
+    base_url = str(manifest.get("baseUrl") or "").strip().rstrip("/")
+    if base_url:
+        for old_url, new_url in list(url_map.items()):
+            if old_url.startswith("/"):
+                url_map[f"{base_url}{old_url}"] = new_url
+
+    project_map: dict[str, str] = {}
+    project_repos: dict[str, list[dict]] = {}
+    for entry in entries:
+        if entry.get("type") != "project":
+            continue
+        record = entry.get("data") or {}
+        old = str(record.get("name") or "")
+        new = str(uuid4())
+        if old:
+            project_map[old] = new
+        repos = [
+            item
+            for item in record.get("repos") or []
+            if isinstance(item, dict) and str(item.get("id") or "").strip()
+        ][:10]
+        project_repos[new] = repos
+        modules = [str(item) for item in record.get("modules") or []]
+        if len(modules) > 20:
+            raise ApiError.bad_request("项目标签数量超过上限")
+        history = record.get("statusHistory") or []
+        session.add(
+            Project(
+                name=new,
+                owner=owner,
+                title=str(record.get("title") or "")[:200],
+                modules=modules,
+                status=str(record.get("status") or "NOT_STARTED"),
+                status_history=[
+                    {
+                        "status": item.get("status"),
+                        "startedAt": item.get("startedAt"),
+                    }
+                    for item in history
+                    if isinstance(item, dict)
+                ],
+                note=record.get("note"),
+                environments=_import_environments(record),
+                swagger_url=str(record.get("swaggerUrl") or "").strip()[:2048] or None,
+                repos=project_repos.get(new, []),
+                tags=[str(item) for item in record.get("tags") or []][:10],
+                source="AGENT" if record.get("source") == "AGENT" else "USER",
+                report_excluded=bool(record.get("reportExcluded")),
+            )
+        )
+    await session.commit()
+
+    todo_name_map: dict[str, str] = {}
+    note_name_map: dict[str, str] = {}
+    diagram_name_map: dict[str, str] = {}
+    generated_from: dict[str, str] = {}
+    for entry in entries:
+        if entry.get("type") != "todo":
+            continue
+        record = entry.get("data") or {}
+        old = str(record.get("name") or "")
+        new = str(uuid4())
+        if old:
+            todo_name_map[old] = new
+        source_name = record.get("generatedFrom")
+        if source_name:
+            generated_from[new] = str(source_name)
+        session.add(
+            Todo(
+                name=new,
+                owner=owner,
+                title=str(record.get("title") or "")[:200],
+                detail=str(record.get("detail") or ""),
+                priority=str(record.get("priority") or "MEDIUM"),
+                project=project_map.get(str(record.get("project") or "")),
+                module=record.get("module"),
+                project_status=record.get("projectStatus"),
+                reporter=record.get("reporter"),
+                due_date=record.get("dueDate"),
+                completed=bool(record.get("completed")),
+                completed_at=parse_dt(record.get("completedAt")),
+                dismissed=bool(record.get("dismissed")),
+                dismissed_at=parse_dt(record.get("dismissedAt")),
+                pinned=bool(record.get("pinned")),
+                recurrence=str(record.get("recurrence") or "NONE"),
+                series_id=record.get("seriesId"),
+                source="AGENT" if record.get("source") == "AGENT" else "USER",
+                created_at=parse_dt(record.get("createdAt")) or utcnow(),
+            )
+        )
+    await session.commit()
+
+    # generatedFrom 指向上一期待办，name 已重映射，这里补回新 name
+    if generated_from:
+        for todo in await session.scalars(
+            select(Todo).where(Todo.name.in_(list(generated_from)))
+        ):
+            mapped = todo_name_map.get(generated_from[todo.name])
+            if mapped:
+                todo.generated_from = mapped
+        await session.commit()
+
+    for entry in entries:
+        kind = entry.get("type")
+        record = entry.get("data") or {}
+        if kind == "command":
+            session.add(
+                QuickCommand(
+                    name=str(uuid4()),
+                    owner=owner,
+                    title=str(record.get("title") or "")[:200],
+                    command=str(record.get("command") or ""),
+                    note=record.get("note"),
+                    category=record.get("category"),
+                    project=project_map.get(str(record.get("project") or "")),
+                    tags=[str(item) for item in record.get("tags") or []][:10],
+                )
+            )
+        elif kind == "note":
+            content = str(record.get("content") or "")
+            # 先替换更长的绝对地址，避免只剩主机名指向旧站点
+            for old_url in sorted(url_map, key=len, reverse=True):
+                if old_url:
+                    content = content.replace(old_url, url_map[old_url])
+            old_note_name = str(record.get("name") or "")
+            new_note_name = str(uuid4())
+            if old_note_name:
+                note_name_map[old_note_name] = new_note_name
+            if record.get("purpose") == "study":
+                session.add(
+                    NotebookNote(
+                        name=new_note_name,
+                        owner=owner,
+                        title=str(record.get("title") or "")[:200],
+                        content=content,
+                        summary=record.get("summary"),
+                        updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
+                    )
+                )
+            else:
+                session.add(
+                    Note(
+                        name=new_note_name,
+                        owner=owner,
+                        title=str(record.get("title") or "")[:200],
+                        content=content,
+                        summary=record.get("summary"),
+                        tags=[str(item) for item in record.get("tags") or []][:10],
+                        project=project_map.get(str(record.get("project") or "")),
+                        module=record.get("module"),
+                        todos=[
+                            todo_name_map.get(str(item), "")
+                            for item in record.get("todos") or []
+                            if todo_name_map.get(str(item))
+                        ],
+                        updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
+                    )
+                )
+        elif kind == "apiRequest":
+            session.add(
+                ApiRequest(
+                    name=str(uuid4()),
+                    owner=owner,
+                    title=str(record.get("title") or "")[:200],
+                    project=project_map.get(str(record.get("project") or "")),
+                    group_name=str(record.get("groupName") or "")[:32] or None,
+                    environment=record.get("environment") or None,
+                    method=_import_method(record.get("method")),
+                    url=str(record.get("url") or "")[:4096],
+                    params=_import_kv(record.get("params")),
+                    headers=_import_kv(record.get("headers")),
+                    body_type=_import_body_type(record.get("bodyType")),
+                    body=str(record.get("body") or "")[:200_000],
+                    form_fields=_import_form_fields(record.get("formFields")),
+                    auth=_import_auth(record.get("auth")),
+                    docs=_import_docs(record.get("docs")),
+                    source="SWAGGER" if record.get("source") == "SWAGGER" else "MANUAL",
+                    source_key=str(record.get("sourceKey") or "")[:255] or None,
+                    source_url=str(record.get("sourceUrl") or "")[:2048] or None,
+                    updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
+                )
+            )
+        elif kind == "diagram":
+            old_diagram_name = str(record.get("name") or "")
+            new_diagram_name = str(uuid4())
+            if old_diagram_name:
+                diagram_name_map[old_diagram_name] = new_diagram_name
+            if record.get("purpose") == "study":
+                session.add(
+                    NotebookDiagram(
+                        name=new_diagram_name,
+                        owner=owner,
+                        title=str(record.get("title") or "")[:200],
+                        scene=str(record.get("scene") or ""),
+                        updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
+                    )
+                )
+            else:
+                session.add(
+                    Diagram(
+                        name=new_diagram_name,
+                        owner=owner,
+                        title=str(record.get("title") or "")[:200],
+                        scene=str(record.get("scene") or ""),
+                        project=project_map.get(str(record.get("project") or "")),
+                        module=record.get("module"),
+                        todos=[
+                            todo_name_map.get(str(item), "")
+                            for item in record.get("todos") or []
+                            if todo_name_map.get(str(item))
+                        ],
+                        updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
+                    )
+                )
+        elif kind == "skill":
+            session.add(
+                Skill(
+                    name=str(uuid4()),
+                    owner=owner,
+                    title=str(record.get("title") or "")[:200],
+                    slug=str(record.get("slug") or "")[:64],
+                    description=record.get("description"),
+                    content=str(record.get("content") or ""),
+                    projects=[
+                        project_map.get(str(item), "")
+                        for item in record.get("projects") or []
+                        if project_map.get(str(item))
+                    ],
+                    tags=[str(item) for item in record.get("tags") or []][:10],
+                    files=record.get("files") or [],
+                    source="AGENT" if record.get("source") == "AGENT" else "USER",
+                )
+            )
+        elif kind == "agents":
+            project = project_map.get(str(record.get("project") or ""))
+            if project:
+                session.add(
+                    ProjectAgents(
+                        name=str(uuid4()),
+                        owner=owner,
+                        project=project,
+                        content=str(record.get("content") or ""),
+                        updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
+                    )
+                )
+        elif kind == "git":
+            project = project_map.get(str(record.get("project") or ""))
+            if project:
+                repo = str(record.get("repo") or "")
+                repos = project_repos.get(project) or []
+                if not repo and repos:
+                    repo = str(repos[0].get("id") or "")
+                session.add(
+                    ProjectGitHistory(
+                        name=str(uuid4()),
+                        owner=owner,
+                        project=project,
+                        repo=repo,
+                        commits=record.get("commits") or [],
+                        imported_at=parse_dt(record.get("importedAt")) or utcnow(),
+                    )
+                )
+        elif kind == "wiki":
+            project = project_map.get(str(record.get("project") or ""))
+            slug = str(record.get("slug") or "").strip()[:64]
+            if project and slug:
+                session.add(
+                    ProjectWiki(
+                        name=str(uuid4()),
+                        owner=owner,
+                        project=project,
+                        slug=slug,
+                        title=str(record.get("title") or "")[:200],
+                        kind=str(record.get("kind") or "module")[:16],
+                        module=record.get("module"),
+                        summary=record.get("summary"),
+                        html=str(record.get("html") or ""),
+                        repo=str(record.get("repo") or "") or None,
+                        revision=record.get("revision"),
+                        generated_at=parse_dt(record.get("generatedAt")) or utcnow(),
+                        updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
+                    )
+                )
+    await session.commit()
+
+    folder_map: dict[str, str] = {}
+    imported_folders: list[tuple[NotebookFolder, str | None]] = []
+    for entry in entries:
+        if entry.get("type") != "notebookFolder":
+            continue
+        record = entry.get("data") or {}
+        old_id = str(record.get("id") or "")
+        folder = NotebookFolder(
+            id=str(uuid4()),
+            owner=owner,
+            title=str(record.get("title") or "未命名文件夹")[:100],
+            parent_id=None,
+            position=int(record.get("position") or 0),
+            created_at=utcnow(),
+            updated_at=utcnow(),
+        )
+        if old_id:
+            folder_map[old_id] = folder.id
+        imported_folders.append((folder, record.get("parentId")))
+        session.add(folder)
+    if imported_folders:
+        await session.flush()
+        for folder, old_parent in imported_folders:
+            if old_parent:
+                folder.parent_id = folder_map.get(str(old_parent))
+        await session.commit()
+    for entry in entries:
+        if entry.get("type") != "notebookItem":
+            continue
+        record = entry.get("data") or {}
+        kind = str(record.get("kind") or "")
+        folder_id = folder_map.get(str(record.get("folderId") or ""))
+        if kind == "note":
+            mapped_name = note_name_map.get(str(record.get("name") or ""))
+        elif kind == "diagram":
+            mapped_name = diagram_name_map.get(str(record.get("name") or ""))
+        else:
+            continue
+        if mapped_name and folder_id:
+            session.add(
+                NotebookItem(
+                    owner=owner,
+                    kind=kind,
+                    name=mapped_name,
+                    folder_id=folder_id,
+                    updated_at=utcnow(),
+                )
+            )
+    await session.commit()
+
+    imported_templates: list[dict] = []
+    for entry in entries:
+        if entry.get("type") == "settings":
+            row = await session.scalar(
+                select(WorkspaceSettings).where(WorkspaceSettings.owner == owner)
+            )
+            if row is None:
+                session.add(WorkspaceSettings(owner=owner, data=entry.get("data") or {}))
+            else:
+                row.data = entry.get("data") or {}
+        elif entry.get("type") == "noteTemplate":
+            template = {
+                "name": str((entry.get("data") or {}).get("name") or "").strip(),
+                "content": str((entry.get("data") or {}).get("content") or "").strip(),
+            }
+            if not template["name"] or not template["content"]:
+                continue
+            imported_templates.append(template)
+    # 模板是整体替换语义，和插件一致；追加会让重复导入不断产生重复模板
+    if imported_templates:
+        row = await session.scalar(
+            select(NoteTemplateSet).where(NoteTemplateSet.owner == owner)
+        )
+        if row is None:
+            session.add(NoteTemplateSet(owner=owner, templates=imported_templates))
+        else:
+            row.templates = imported_templates
+    await session.commit()
+
+    # 备份里选带的关联本地文件夹：还原成笔记页云端文件夹（Markdown / Excalidraw / 引用图片）
+    if "local_folders.json" in archive.namelist():
+        try:
+            local_records = json.loads(archive.read("local_folders.json"))
+        except ValueError:
+            local_records = []
+        if isinstance(local_records, list):
+            for record in local_records:
+                if not isinstance(record, dict):
+                    continue
+                entry_path = str(record.get("file") or "")
+                display_name = str(record.get("name") or "本地文件夹")
+                if not entry_path or entry_path not in archive.namelist():
+                    continue
+                try:
+                    await notebook_transfer.import_file(
+                        session,
+                        owner,
+                        f"{display_name}.zip",
+                        archive.read(entry_path),
+                        storage=storage,
+                        store=target,
+                    )
+                except Exception:  # noqa: BLE001 - 本地文件夹损坏不阻塞主备份恢复
+                    continue
+
+    return {
+        "todos": actual["todos"],
+        "projects": actual["projects"],
+        "commands": actual["commands"],
+        "apiRequests": actual["apiRequests"],
+        "notes": actual["notes"],
+        "diagrams": actual["diagrams"],
+        "skills": actual["skills"],
+        "projectAgents": actual["projectAgents"],
+        "projectGit": actual["projectGit"],
+        "wiki": actual["wiki"],
+    }
+
+
+def _import_form_fields(value) -> list[dict]:
+    items: list[ApiFormField] = []
+    if isinstance(value, list):
+        for item in value:
+            if not isinstance(item, dict):
+                continue
+            try:
+                items.append(
+                    ApiFormField(
+                        key=str(item.get("key") or "")[:256],
+                        value=str(item.get("value") or "")[:8000],
+                        enabled=bool(item.get("enabled", True)),
+                        kind=str(item.get("kind") or "text"),
+                        description=str(item.get("description") or "")[:4000],
+                    )
+                )
+            except ValueError:
+                continue
+    return normalize_form_fields(items)
+
+
+def _import_auth(value) -> dict:
+    if not isinstance(value, dict):
+        return normalize_auth(None)
+    try:
+        auth = ApiAuthConfig(
+            type=str(value.get("type") or "none")[:16],
+            token=str(value.get("token") or "")[:4000],
+            username=str(value.get("username") or "")[:256],
+            password=str(value.get("password") or "")[:512],
+            key=str(value.get("key") or "")[:256],
+            value=str(value.get("value") or "")[:4000],
+            location=str(value.get("location") or "header")[:10],
+        )
+    except ValueError:
+        return normalize_auth(None)
+    return normalize_auth(auth)
+
+
+def _import_environments(record: dict) -> list[dict]:
+    raw = record.get("environments")
+    result: list[dict] = []
+    if isinstance(raw, list):
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "").strip()[:32]
+            if not name:
+                continue
+            raw_variables = item.get("variables")
+            variables: list[dict] = []
+            if isinstance(raw_variables, list):
+                for variable in raw_variables:
+                    if not isinstance(variable, dict):
+                        continue
+                    var_key = str(variable.get("key") or "").strip()[:64]
+                    if not var_key or any(row["key"] == var_key for row in variables):
+                        continue
+                    variables.append(
+                        {"key": var_key, "value": str(variable.get("value") or "")[:2000]}
+                    )
+                    if len(variables) >= 50:
+                        break
+            raw_auth = item.get("auth")
+            try:
+                auth = ProjectEnvironmentAuth(
+                    **(raw_auth if isinstance(raw_auth, dict) else {})
+                )
+            except (TypeError, ValueError):
+                auth = ProjectEnvironmentAuth()
+            result.append(
+                {
+                    "name": name,
+                    "url": str(item.get("url") or "").strip()[:2000],
+                    "variables": variables,
+                    "auth": auth.model_dump(by_alias=True),
+                }
+            )
+            if len(result) >= 10:
+                break
+    if result:
+        return result
+    environments = default_environments()
+    legacy = record.get("links")
+    if isinstance(legacy, list):
+        for index, link in enumerate(legacy):
+            text = str(link or "").strip()
+            if text:
+                environments.append(
+                    {
+                        "name": f"原链接 {index + 1}",
+                        "url": text[:2000],
+                        "variables": [],
+                        "auth": ProjectEnvironmentAuth().model_dump(by_alias=True),
+                    }
+                )
+    return environments[:10]
+
+
+def _import_method(value) -> str:
+    try:
+        return normalize_method(str(value or "GET"))
+    except ValueError:
+        return "GET"
+
+
+def _import_body_type(value) -> str:
+    try:
+        return normalize_body_type(str(value or "none"))
+    except ValueError:
+        return "none"
+
+
+def _import_kv(value) -> list[dict]:
+    items: list[KeyValueItem] = []
+    if isinstance(value, list):
+        for item in value:
+            if not isinstance(item, dict):
+                continue
+            items.append(
+                KeyValueItem(
+                    key=str(item.get("key") or "")[:256],
+                    value=str(item.get("value") or "")[:8000],
+                    enabled=bool(item.get("enabled", True)),
+                    description=str(item.get("description") or "")[:4000],
+                )
+            )
+    return normalize_items(items)
+
+
+def _import_docs(value) -> dict:
+    if not isinstance(value, dict):
+        return {}
+    try:
+        return ApiRequestDocs.model_validate(value).model_dump()
+    except ValueError:
+        return {}
+
+
+def parse_dt(value) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed
+
+
+def backup_filename() -> str:
+    stamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M")
+    return f"personal-workspace-backup-{stamp}.zip"
+
+SNAPSHOT_KINDS = {"MANUAL", "AUTO", "PRE_RESTORE"}
+
+
+def snapshot_filename() -> str:
+    stamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
+    return f"personal-workspace-backup-{stamp}.zip"
+
+
+def _snapshot_relative(name: str) -> str:
+    return f"backups/{name}.zip"
+
+
+def _counts_from_zip(payload: bytes) -> dict:
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    counts = manifest.get("counts") or {}
+    return counts if isinstance(counts, dict) else {}
+
+
+def snapshot_view(snapshot: WorkspaceBackup) -> BackupSnapshotView:
+    return BackupSnapshotView(
+        name=snapshot.name,
+        filename=snapshot.filename,
+        kind=snapshot.kind,
+        size=snapshot.size,
+        counts=BackupCounts(**(snapshot.counts or {})),
+        created_at=isoformat(snapshot.created_at) or "",
+    )
+
+
+async def create_snapshot(
+    session: AsyncSession,
+    owner: str,
+    storage: Storage,
+    kind: str = "MANUAL",
+    store: AttachmentStore | None = None,
+) -> WorkspaceBackup:
+    if kind not in SNAPSHOT_KINDS:
+        raise ValueError("未知的备份类型")
+    payload = await export_zip(session, owner, storage, store)
+    name = str(uuid4())
+    storage.write(_snapshot_relative(name), payload)
+    snapshot = WorkspaceBackup(
+        name=name,
+        owner=owner,
+        filename=snapshot_filename(),
+        kind=kind,
+        size=len(payload),
+        sha256=hashlib.sha256(payload).hexdigest(),
+        counts=_counts_from_zip(payload),
+        created_at=utcnow(),
+    )
+    session.add(snapshot)
+    await session.commit()
+    await session.refresh(snapshot)
+    return snapshot
+
+
+async def list_snapshots(
+    session: AsyncSession, owner: str
+) -> list[WorkspaceBackup]:
+    result = await session.scalars(
+        select(WorkspaceBackup)
+        .where(WorkspaceBackup.owner == owner)
+        .order_by(WorkspaceBackup.created_at.desc(), WorkspaceBackup.name.desc())
+    )
+    return list(result)
+
+
+async def get_snapshot(
+    session: AsyncSession, owner: str, name: str
+) -> WorkspaceBackup:
+    snapshot = await session.scalar(
+        select(WorkspaceBackup).where(
+            WorkspaceBackup.owner == owner, WorkspaceBackup.name == name
+        )
+    )
+    if snapshot is None:
+        raise ApiError.not_found()
+    return snapshot
+
+
+def read_snapshot(storage: Storage, snapshot: WorkspaceBackup) -> bytes:
+    relative = _snapshot_relative(snapshot.name)
+    if not storage.exists(relative):
+        raise ApiError(404, "BACKUP_FILE_MISSING", "备份文件不存在")
+    return storage.read(relative)
+
+
+async def delete_snapshot(
+    session: AsyncSession, owner: str, name: str, storage: Storage
+) -> None:
+    snapshot = await get_snapshot(session, owner, name)
+    relative = _snapshot_relative(snapshot.name)
+    await session.delete(snapshot)
+    await session.commit()
+    storage.delete(relative)
+
+
+async def restore_snapshot(
+    session: AsyncSession,
+    owner: str,
+    name: str,
+    storage: Storage,
+    *,
+    replace: bool = True,
+    backup_first: bool = True,
+    store: AttachmentStore | None = None,
+) -> dict:
+    snapshot = await get_snapshot(session, owner, name)
+    payload = read_snapshot(storage, snapshot)
+    # 先校验备份包，避免生成「恢复前备份」后才发现包损坏
+    _read_zip(payload)
+    if backup_first:
+        await create_snapshot(session, owner, storage, "PRE_RESTORE", store)
+    return await import_zip(session, owner, payload, replace, storage, store)
+
+
+async def prune_auto_snapshots(
+    session: AsyncSession, owner: str, storage: Storage, keep: int
+) -> int:
+    """只清理自动备份，手动和恢复前备份不自动删除。"""
+    keep = max(1, keep)
+    rows = await list_snapshots(session, owner)
+    autos = [row for row in rows if row.kind == "AUTO"]
+    stale = autos[keep:]
+    if not stale:
+        return 0
+    for snapshot in stale:
+        await session.delete(snapshot)
+    await session.commit()
+    for snapshot in stale:
+        try:
+            storage.delete(_snapshot_relative(snapshot.name))
+        except OSError:
+            pass
+    return len(stale)

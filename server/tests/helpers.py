@@ -1,4 +1,4 @@
-PREFIX = "/apis/api.workspace.halo.run/v1alpha1"
+PREFIX = "/api/v1"
 
 
 def project_payload(**overrides):
@@ -7,7 +7,11 @@ def project_payload(**overrides):
         "modules": ["后端", "前端"],
         "status": "DEV",
         "note": "项目说明",
-        "links": ["https://example.com"],
+        "environments": [
+            {"name": "开发环境", "url": "https://dev.example.com"},
+            {"name": "测试环境", "url": "https://test.example.com"},
+            {"name": "生产环境", "url": "https://prod.example.com"},
+        ],
         "tags": ["个人"],
     }
     payload.update(overrides)
@@ -34,6 +38,18 @@ def note_payload(**overrides):
         "title": "文档",
         "content": "正文",
         "tags": [],
+        "project": None,
+        "module": None,
+        "todos": [],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def diagram_payload(**overrides):
+    payload = {
+        "title": "架构图",
+        "scene": '{"type":"excalidraw","elements":[],"appState":{},"files":{}}',
         "project": None,
         "module": None,
         "todos": [],

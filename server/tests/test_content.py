@@ -14,6 +14,11 @@ def skill_zip(skill_md: str = "# 测试技能\n\n说明文字", extra: str | Non
     return buffer.getvalue()
 
 
+def skill_md(name: str, title: str) -> str:
+    nl = chr(10)
+    return "---" + nl + f"name: {name}" + nl + "---" + nl + nl + f"# {title}" + nl
+
+
 async def test_import_zip_and_list(client):
     response = await client.post(
         f"{PREFIX}/skills",
@@ -35,27 +40,23 @@ async def test_import_zip_and_list(client):
 
 
 async def test_import_skips_existing_slug(client):
-    files = {"file": ("skill.zip", skill_zip(), "application/zip")}
+    # slug 来自 frontmatter.name；中文标题会得到随机 slug，按插件行为不去重
+    nl = chr(10)
+    md = "---" + nl + "name: skill-a" + nl + "---" + nl + nl + "# 技能A" + nl
+    files = {"file": ("skill.zip", skill_zip(md), "application/zip")}
     await client.post(f"{PREFIX}/skills", files=files)
 
     again = await client.post(
-        f"{PREFIX}/skills",
-        files={"file": ("skill.zip", skill_zip(), "application/zip")},
+        f"{PREFIX}/skills", files={"file": ("skill.zip", skill_zip(md), "application/zip")}
     )
     assert again.json()["skipped"][0]["reason"] == "同名Skill已存在"
 
     overwrite = await client.post(
         f"{PREFIX}/skills",
         params={"overwrite": "true"},
-        files={
-            "file": (
-                "skill.zip",
-                skill_zip("# 测试技能\n\n更新后的说明"),
-                "application/zip",
-            )
-        },
+        files={"file": ("skill.zip", skill_zip(md), "application/zip")},
     )
-    assert overwrite.json()["imported"][0]["title"] == "测试技能"
+    assert overwrite.json()["imported"][0]["slug"] == "skill-a"
     assert len((await client.get(f"{PREFIX}/skills")).json()) == 1
 
 
@@ -85,20 +86,27 @@ async def test_download_zip_and_file(client):
 async def test_update_slug_conflict(client):
     await client.post(
         f"{PREFIX}/skills",
-        files={"file": ("a.zip", skill_zip("# 技能A"), "application/zip")},
+        files={"file": ("a.zip", skill_zip(skill_md("skill-a", "技能A")), "application/zip")},
     )
     created = await client.post(
         f"{PREFIX}/skills",
-        files={"file": ("b.zip", skill_zip("# 技能B"), "application/zip")},
+        files={"file": ("b.zip", skill_zip(skill_md("skill-b", "技能B")), "application/zip")},
     )
     target = created.json()["imported"][0]
 
-    response = await client.put(
+    duplicate = await client.put(
         f"{PREFIX}/skills/{target['name']}",
-        json={"title": "技能B", "slug": "技能a"},
+        json={"title": "技能B", "slug": "skill-a"},
     )
-    assert response.status_code == 409
-    assert "同名Skill" in response.json()["error"]["message"]
+    assert duplicate.status_code == 409
+    assert "同名Skill" in duplicate.json()["error"]["message"]
+
+    # 非法 slug 按插件规则直接拒绝
+    invalid = await client.put(
+        f"{PREFIX}/skills/{target['name']}",
+        json={"title": "技能B", "slug": "技能A"},
+    )
+    assert invalid.status_code == 400
 
 # ---------------------------------------------------------------- test_agents.py
 async def test_agents_empty_then_saved(client):
@@ -150,18 +158,36 @@ async def test_search_across_types(client):
         f"{PREFIX}/notes",
         json=note_payload(title="培训复盘", content="培训系统上线复盘", project=project["name"]),
     )
+    await client.post(
+        f"{PREFIX}/diagrams",
+        json={"title": "培训流程图", "project": project["name"]},
+    )
+    await client.post(
+        f"{PREFIX}/apis",
+        json={
+            "title": "上传接口",
+            "project": project["name"],
+            "groupName": "培训",
+            "method": "POST",
+            "url": "/api/upload",
+            "bodyType": "none",
+            "body": "",
+        },
+    )
 
     response = await client.get(f"{PREFIX}/search", params={"q": "培训"})
     assert response.status_code == 200
     body = response.json()
     assert body["q"] == "培训"
     kinds = [hit["type"] for hit in body["hits"]]
-    assert kinds == ["todo", "project", "command", "note"]
+    assert kinds == ["todo", "project", "command", "note", "diagram", "api"]
     todo_hit = body["hits"][0]
     assert todo_hit["meta"] == "培训系统 / 考试"
     assert body["hits"][1]["meta"] == "1 个标签 · 开发中"
     assert body["hits"][2]["meta"] == "开发"
     assert body["hits"][3]["meta"] == "培训系统"
+    assert body["hits"][5]["title"] == "上传接口"
+    assert body["hits"][5]["meta"] == "培训系统"
 
 
 async def test_search_empty_and_too_long(client):
@@ -223,3 +249,39 @@ async def test_changes_param_validation(client):
     out = await client.get(f"{PREFIX}/changes", params={"limit": 0})
     assert out.status_code == 400
     assert "超出范围" in out.json()["error"]["message"]
+
+
+async def test_import_large_skill_package(client):
+    """带运行时依赖的技能包（如 archify）超过旧的 2MB / 200 文件上限也要能导入。"""
+    buffer = io.BytesIO()
+    nl = chr(10)
+    md = "---" + nl + "name: big-skill" + nl + "---" + nl + nl + "# 大技能" + nl
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("SKILL.md", md)
+        for index in range(250):
+            archive.writestr(
+                f"d{index // 50}/file-{index}.json",
+                '{"pad": "' + "x" * 12000 + '"}',
+            )
+
+    response = await client.post(
+        f"{PREFIX}/skills",
+        files={"file": ("big.zip", buffer.getvalue(), "application/zip")},
+    )
+    assert response.status_code == 200
+    imported = response.json()["imported"][0]
+    assert imported["fileCount"] == 251
+    assert imported["totalSize"] > 2 * 1024 * 1024
+
+    # MCP 默认只拿文件清单，避免把整包内容塞进上下文
+    detail = await client.get(
+        f"{PREFIX}/skills/{imported['name']}", params={"includeFiles": "false"}
+    )
+    assert detail.status_code == 200
+    files = detail.json()["files"]
+    assert len(files) == 251
+    assert all(item.get("content") is None for item in files)
+    assert detail.json()["content"].startswith("---")
+
+    full = await client.get(f"{PREFIX}/skills/{imported['name']}")
+    assert full.json()["files"][0]["content"] != ""

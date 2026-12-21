@@ -1,303 +1,219 @@
-# 个人工作台（personal-workspace）
+# 个人工作台（Personal Workspace）
 
-Halo 2.26+ 的前台个人工作台插件：把待办、项目、快速命令与文档收进一个页面，所有数据按登录用户隔离。入口 `/workspace`，不进入 Console。
+面向个人与小团队的自托管 AI 工作台：把项目、待办、文档、图表、快捷命令、Skill、项目 Wiki 和 AI 报告收进一个服务。多用户数据隔离，浏览器页面与 MCP Agent 共用同一套 API。
 
-后端 Java 21 + WebFlux，前端 Vue 3 + Vite + Tailwind，文档编辑器使用 Vditor。
-
-当前版本：`0.6.295`
-
-![待办](docs/screenshots/todos.png)
+- 后端：Python 3.12 + FastAPI + SQLAlchemy async + PostgreSQL + Alembic
+- 前端：Vue 3 + TypeScript + Vite + Tailwind CSS + Vditor + Excalidraw
+- 集成：TypeScript MCP（stdio）+ OpenAI 兼容模型接口 + S3 兼容对象存储（MinIO / 阿里云 OSS）
+- 接口统一前缀：`/api/v1`
 
 ## 功能
 
-### 概览
+| 模块 | 说明 |
+|---|---|
+| 概览 | 日历 / 趋势 / 待办统计、到期汇总、进行中待办、项目状态卡片 |
+| 待办 | 优先级、项目 / 模块、截止日期、循环任务、完成 / 不用处理、Agent 来源标记 |
+| 项目 | 生命周期状态与阶段历史、环境 URL（默认开发 / 测试 / 生产）、环境变量与环境默认鉴权 / 自动登录、模块、标签、关联仓库、AGENTS.md、Git 历史导入与本地同步 |
+| 文档 | 应用文档（独立存储在 `workspace_notes`），文档页只展示应用文档：Vditor 编辑、模板、AI 摘要与润色、关联项目 / 待办；正文可用 `excalidraw` 代码块引用图名 / 标题或直接内嵌 `.excalidraw` JSON，渲染为只读预览并可点击打开编辑；报告也保存为文档 |
+| 笔记 | 学习笔记与学习图的独立入口（分表存储在 `workspace_notebook_notes` / `workspace_notebook_diagrams`，不含项目 / 标签 / 待办字段；笔记与学习图编辑器均不显示这些属性入口）：用真正的文件夹树整理，支持文件夹嵌套、拖拽移动、右键新建 / 重命名 / 删除、搜索与类型筛选，多标签打开并复用文档与图编辑器；支持打开并关联本地文件夹（File System Access API：只加载 `.md` / `.markdown` / `.excalidraw` 并直接写回原文件，忽略其他文件；本地文件夹根节点以「本地」标记与云端文件夹/笔记/图同层显示在左侧同一棵树，根节点可拖动排序并记住顺序，本地文件与云端内容共用标签页与编辑器，搜索同时覆盖两边；关联句柄存在浏览器 IndexedDB，刷新或下次进入自动恢复，权限失效时显示「需授权」并可点击重新授权，也可在根节点菜单去掉关联且不删除本地文件；可在数据备份中勾选一并导出）导入导出同时支持云端与本地文件夹并在菜单里明确目标：云端导入导出 Markdown / Excalidraw / ZIP（ZIP 保留文件夹树，忽略其他文件，Markdown 引用的图片转为附件保存，导出时图片随包并改写为相对链接）；本地文件夹支持导出 ZIP 或单文件（单文件 Markdown 会把本地图片内联为 data URI；ZIP 保留目录树与引用图片的相对路径），也支持导入 Markdown / Excalidraw / ZIP（同样只保留笔记、图与图片，保留相对路径，跳过已有文件不覆盖），本地导出的 ZIP 也可直接导入云端；删除文件夹时其中的学习笔记和图自动移到上一级，不删除内容 |
+| 图 | 应用图（独立存储在 `workspace_diagrams`）的 Excalidraw 场景，与文档放在同一列表按项目 / 状态 / 标签 / 待办 / 类型筛选，支持关联项目、模块与待办 |
+| 快捷命令 | 分类命令片段，关联项目后可按项目筛选 |
+| API | 按项目保存和调试 HTTP 请求：方法 / URL / 参数 / 请求头 / JSON、文本或 FormData（含文件上传）请求体（JSON 支持源码 / 表格填写，表格按接口文档列出字段与说明，留空不传），Bearer / Basic / API Key 认证与请求分组；项目环境 URL、环境变量、环境默认鉴权与自动获取 Token（过期刷新 / 登录、401 重试），请求认证默认「跟随环境」；支持 cURL 粘贴解析、Swagger / OpenAPI JSON URL 或文件导入与同步（地址拉取复用环境默认鉴权与自动登录），同步只改写实际变化的接口并排到列表前面，同时给本次更新 / 新增的接口加会话级标记（关闭标签页消失），请求侧栏支持分类 / 列表视图切换；「文档」标签按字段树展示参数、请求体与响应文档，渲染 Markdown 说明、Enum、默认值与示例并支持请求体示例切换；保留接口说明、参数说明、请求体与响应文档；后端代理发送并展示状态、耗时、大小、响应体 / 响应头（发送后才显示并支持收起），请求体 JSON 编辑器与响应体 JSON 语法高亮（行号、颜色、括号配对），响应内容查找、原始 / 美化切换与文本 / 二进制下载；请求体（JSON）与响应体可通过侧边「JSON 工具」格式化、压缩、树视图查看并写回，也可携带当前内容进入工具箱 JSON 工作台联动编辑与回写；自动保存最近 100 条发送历史（可恢复、删除、清空），并接入全局搜索与 MCP |
+| 工具箱 | 纯浏览器本地运行的开发者工具：JSON 工作台 / 对比、Base64 / URL 编解码、JWT 解码、哈希 / HMAC、UUID、随机密码、文本 Diff / 正则 / 整理 / 命名转换、时间戳、URL 解析、颜色转换；输入不上传、不持久化 |
+| 保险箱 | 在「设置 → 保险箱」中，端到端加密的密码与密钥：主密码只在浏览器参与 PBKDF2 派生，条目用 AES-256-GCM 在本地加解密，服务端只存密文；解锁一次后本次页面会话内无需重复输入，刷新、关闭标签或点「锁定」后重新输入；支持分类、登录密码 / API Key（含高德地图、AI 服务商等预设）/ SSH / 数据库 / 服务器 / 支付 / 恢复码等类型，本地搜索、显示与复制（复制 30 秒后清剪贴板）、强密码生成、更改主密码、加密备份导出与恢复；旧版免密密钥首次打开时引导设置主密码迁移；不进入搜索、RAG、报告、普通备份与 MCP |
+| Skill | ZIP 导入导出、按项目关联；内置 `repo-wiki` / `archify` 对所有用户只读可见 |
+| 项目 Wiki | 基于仓库代码生成架构图 / 流程图 / 状态图与说明文档；支持增量更新和后台任务进度 |
+| AI 报告 | 周报 / 月报 / 年终总结，按项目汇总；模板与通用写作要求可配置；支持定时自动生成（月报可选当月最后一个工作日） |
+| 检索索引 | 笔记与附件自动切块，纯 Python BM25 检索，支持重建索引 |
+| 附件 | S3 兼容对象存储预签名直传、内容寻址去重、历史本地存储回退、文本抽取状态 |
+| 备份 | ZIP 导入导出、服务器端快照（手动 / 自动 / 恢复前），自动备份保留份数；默认导出不含关联的本地文件夹，导出时勾选「同时导出关联的本地文件夹」才打包项目本地文件夹与笔记页关联本地文件夹（仅 Markdown / Excalidraw 及引用图片），导入后还原为笔记页云端文件夹 |
+| 账号与后台 | 注册登录、会话 Cookie、个人 API 令牌、按 owner 隔离；管理员用户管理、调用日志、操作审计、接口调试、系统状态与指标 |
+| MCP | 通过个人令牌让 AI 客户端读写待办、项目、文档、图、命令、API 请求、Skill、Wiki，并使用搜索 |
 
-![概览](docs/screenshots/overview.png)
+## 架构
 
-- 登录后默认进入概览页，点左上角「个人工作台」随时回到首屏
-- 日历按月 / 按周 / 按年切换，按天显示新增、完成与不用处理数量，可翻页、一键回到今天；点某天弹出当天的新增 / 完成 / 不用处理明细，每条带项目状态色点、项目名与标签（未分类也会标注），新增里已完成或已忽略的条目标注「完成」/「不用处理」，点条目直接打开对应待办，点分组标题跳到待办页并筛到当天对应的新增 / 完成 / 不用处理，也可在这天补记待办（创建时间预设为当天 09:00）
-- 年视图用 12 个紧凑的月份卡片汇总全年，展示每月完成 / 新增 / 不用处理数量与完成量条；点月份卡片或在月度趋势上点一下切到该月月视图；翻页按年移动，回到今天回到当前年份
-- 日历右上角提供「AI 月报 / AI 周报 / AI 年终总结」，按当前查看的周期生成报告文档；查看当前周期时，周报在周五至周日写本周、周一至周四写上周，月报和年终总结固定当前月份 / 年份；旁边的周期按钮可以手动选本期、上一期或自定义日期，详见下方「AI 报告」
-- 右侧卡片：未完成（含「今日 +N」）、快逾期（未填截止日期且创建超过 7 天，或已填截止日期且距截止 3 天内，含已逾期）、不用处理、项目状态（进行中 / 已归档与各项目当前状态）；点击卡片直接跳到对应筛选
-- 日历下方折线图与日历共用月 / 周 / 年视图：月 / 周按天、年按月聚合，悬停显示新增 / 完成 / 不用处理数量
-- 日历与「进行中」之间有到期条，汇总逾期 / 今天 / 3 天内的未完成待办，点数字跳到待办页并带入对应时间筛选；右侧显示最近一条待办
-- 「进行中」列出最新创建的 8 条未完成待办，勾选即完成；点行进待办页并带入项目筛选
-- 「进行中」下方是待办统计：新增 / 完成 / 不用处理 / 未完成四个指标（含今年 / 本月或今日增量，统计包含已归档项目），人工 / Agent 完成来源，连续完成、活跃、单日最高与完成率；近 12 个月用分组柱状图展示新增 / 完成 / 不用处理，柱子和图例可悬停、切换显隐，点某根柱子跳到该月的对应记录；按项目列出新增 / 完成 / 不用处理数量与完成率，点数字跳到对应筛选；待办超过 500 条时按最近加载的部分统计并在标题旁标注
-
-### AI 报告
-
-- 日历右上角「AI 月报 / AI 周报 / AI 年终总结」按项目组织正文：每个活跃项目的周期新增 / 完成 / 不用处理 / 遗留待办、项目属性、本周期阶段变更、本周期文档与近期文档摘要；已归档项目不进入任何素材
-- 生成前会把项目状态与阶段变更、项目说明、待办详情、文档摘要一并交给 AI，用于提取阶段目标和下一里程碑，避免只统计条数
-- 周报周期：周五至周日写本周，周一至周四写上周；月报固定写当前查看的月份，年终总结固定写当前查看的年份；生成按钮旁的周期按钮可以手动选本期、上一期或任意起止日期
-- 按报告模板写成结构化 Markdown，保存为文档并在「报告」模块集中查看；之前生成的报告文档不参与汇总，避免引用上一次报告
-- 已归档项目及其待办、文档、项目进度和下期计划都不会写入周报；旧「已验收」按已归档处理
-- 同一周期重复生成会更新同名报告文档，不会新建重复文档
-- 素材会补充活跃项目数、逾期和高优先级遗留数量；每个项目的待办每类最多 15 条，长周期不会无限增长
-- 报告模板在左下角齿轮打开的「设置 → 报告」中编辑：`通用写作要求` 叠加到三种报告上，`周报模板 / 月报模板 / 年终总结模板` 各自定义结构；留空使用内置模板。周报使用公司模板：一、本周工作总结；二、待领导决策或协调事项；三、风险与阻塞；四、下周工作计划。月报沿用项目制三节结构，年终总结使用「年度概述、关键成果、问题与反思、下一年计划、需要的支持」结构。负责人取设置里的报告人姓名，未设置用 Halo 昵称；设置「团队 / 分组名称」后正文第一行输出「团队名1130-1206」这样的抬头
-- 不虚构数据、周报 / 月报 / 年终总结措辞、表格最多 6 列等约束由插件固定，模板只决定正文结构与写作要求
-- 保存模板后下一次生成立即生效，无需重启；需先配置 OpenAI 兼容接口
-
-### 待办
-
-- 默认只显示未完成，但保留全部项目与标签（0 条也显示），方便直接新建或编辑
-- 创建、编辑、删除，勾选完成，标记 / 恢复「不用处理」；不用处理的待办降低标题对比度并显示小归档图标，不显示文字标签，也不用删除线；优先级、项目 / 标签、姓名、创建时间、截止日期都可编辑
-- 截止日期当天显示橙色、逾期显示红色；概览「到期」条可跳到待办并带入「已逾期 / 今天 / 3 天内」的截止时间区间，进入后自动展开「时间」面板展示条件
-- 可设每天 / 每周 / 每月 / 每年重复，重复任务必须有截止日期；完成当前任务后自动生成下一次，已过期的中间周期会跳过，同一系列不会重复生成；右键「停止重复」可保留当前任务并取消后续生成；逾期未完成的循环任务保留并排到最前，自动生成的下一期不计入概览「新增」和「快逾期」
-- 点击整行打开编辑；多选态下点击改为勾选，选中整块浅蓝底
-- 关键词搜索（标题、详情、姓名、项目、标签、优先级、重复与日期；空格分隔多个词时需全部命中）；状态、优先级、排序与「时间」并排在工具栏，筛选启用后蓝色高亮；筛选行分两组：左组为项目、标签（可输入搜索）、项目状态，右组为状态、优先级，以字段前缀区分，筛选中时同组末尾出现「清除筛选」；时间面板按创建 / 完成·不用处理 / 截止三列排列区间（完成与不用处理合并为一组），窄屏自动折行；已归档项目显隐、粘贴导入、更多操作收在同一组图标里，视图切换、多选与导出 CSV 在「更多」菜单，工具栏固定一行；工具栏最左侧的刷新按钮可重新拉取待办与项目数据
-- 按到期优先 / 创建 / 完成 / 截止时间与优先级排序，可切换升降序（到期优先为固定顺序，不显示方向按钮），全部在前端即时生效；默认未完成按到期优先（置顶 → 逾期 → 今天 → 3 天内 → 其余按创建时间）、已完成按完成时间排序
-- 分组按项目与标签展示：当前筛选下有待办的项目与标签排在前面（按待办当前排序），空分组补在后面；整行点击即筛选，标题右侧箭头折叠 / 展开，分组悬停「全部完成」
-- 工具栏可切换「分组 / 列表」视图：列表视图不分组，按当前排序平铺，行内显示所属项目 · 标签，点它即按该项目与标签筛选
-- 分组视图下可直接拖动待办行：拖到项目标题移到该项目（不分标签），拖到标签标题或标签内移到对应标签；拖动超过阈值不触发行点击，目标分组蓝色高亮，松手后提示并可撤销
-- 标签底部与项目卡片底部有幽灵输入行，输入回车即创建待办，失焦自动保存，可连续添加
-- 多选后工具条收拢为「批量操作」菜单：标记完成 / 标记不用处理 / 移动到… / 删除所选 / 清除选择；旁边的「复制」菜单可选复制完整信息或仅复制标题
-- 已归档项目的待办默认隐藏，工具栏眼睛按钮可切换；待办行可跳转或新建关联文档，关联文档是报告时直接打开「报告」模块里的最新一篇（年终总结这类报告待办没有显式关联时按标题回落）
-- 创建待办时若选了项目，会把项目当时的状态一并记录在该待办上，并在待办行内以「项目状态 X」展示；之后项目状态变化不影响旧待办，把待办移动到别的项目时刷新为新项目当前状态；升级前未记录状态的老待办行内显示项目当前状态
-- Agent 自动记录的待办带有紫色「Agent 记录」徽标（`source=AGENT`），与人工创建（`source=USER`）区分；工具栏「来源」可按全部 / 人工 / Agent 筛选；MCP 新建时强制已完成，并在同项目内按标题去重
-- 保存筛选视图：把当前关键词、状态、优先级、项目 / 标签、项目状态与时间区间存成命名视图，搜索框内的书签按钮一键恢复，视图保存在当前浏览器
-
-### 导入
-
-![粘贴导入](docs/screenshots/import.png)
-
-- 从 Excel 直接粘贴，支持 1–5 列：待办；项目 + 待办 / 标签 + 待办；项目 + 标签 + 待办；再追加创建时间、姓名
-- 带表头时按列名自动对应，列顺序随意；自动识别制表符、竖线、连续空格、逗号等分隔符
-- 列数或分隔符有歧义时拒绝导入并说明原因，不会猜
-- 可整批指定「导入到项目」；导入只匹配已有项目，不会新建，对不上的归入未分类
-- 导入前显示逐行预览与问题提示，一次最多 500 行
-
-AI 识别导入（需在齿轮设置弹窗中配置 OpenAI 兼容接口）：
-
-- 由模型按语义判断项目 / 标签 / 待办 / 创建时间 / 姓名列，列顺序打乱、表头缺失也能识别
-- 功能名与问题描述合并成一句能独立看懂的标题，补充信息才写入详情，可适度总结提炼、分点排版
-- 按业务分区归并已有标签，同义 / 简称 / 全半角 / 通用后缀差异会尽量对上现有名称
-- 内容较多时按约 40 行自动分批，单批失败自动重试一次，最后合并成一页可编辑预览
-- API Key 只保存在服务端，文本由服务端发往所配置的接口
-
-### 项目
-
-![项目](docs/screenshots/projects.png)
-
-- 卡片展示状态、待办统计、标签、备注与关联链接；状态分为未开始 / 开发中 / 测试中 / 已上线 / 维护中 / 已归档，已上线和维护中都算进行中，只有已归档默认隐藏
-- 旧数据里的「已验收」自动按「已归档」展示，编辑保存后会写成新状态
-- Agent 自动创建的项目在状态徽标旁显示「Agent 创建」（`source=AGENT`），便于和人工项目区分
-- 已归档项目默认隐藏，工具栏眼睛按钮可切换；按标题进入已归档项目时自动显示
-- 状态徽标下是可视化状态轨道：彩色节点与连线表示每段状态，每段宽度按该状态持续天数占比分配，节点上方是起始日期、下方是状态名，末端标「至今」；极短阶段只留色点，完整日期与天数看悬停提示；切换状态自动追加记录，编辑其他字段不会产生新记录
-- 升级前已有项目没有历史记录，时间线以创建时间作为当前状态的起点；之后的每次状态切换都会准确记录
-- 编辑项目时可调整「状态时间线」每段开始日期、删除误操作阶段或补录阶段；删除最后一段会把当前状态回退到上一阶段
-- 标签固定单行展示，按标签下待办数量从多到少排序；超出卡片宽度的标签在右侧渐隐，悬停可看全部标签名，编辑项目时仍可管理完整列表
-- 新建 / 编辑 / 删除；标签可增删改名，改名时服务端原子迁移该项目下引用旧名的待办与文档；删除标签时其下待办自动归入「未分标签」，文档的标签关联同步清除，不会残留已删除标签名
-- 卡片悬停可查看关联文档或待办，也可跳到命令页并自动选中该项目的命令
-- 项目卡片可打开「Git 历史」：手动粘贴 `git log` 导入提交，按父提交与分支 / 标签画出提交图，支持按作者、日期筛选；报告会自动带上统计周期内的提交
-- 支持关键词搜索，并按状态筛选项目
-
-### 快速命令
-
-![命令](docs/screenshots/commands.png)
-
-- 按分类筛选与搜索，命令块一键复制，支持增删改
-- 命令可选关联项目：关联后默认不在列表显示，在工具栏选中该项目后只显示该项目的命令
-
-### 文档
-
-![文档](docs/screenshots/notes.png)
-
-- 页内 Markdown 编辑器（Vditor IR 模式），标题与正文直接铺开，停顿自动保存，`Ctrl/Cmd + S` 立即保存并返回
-- 编辑器不常驻工具栏：正文任意位置右键即可使用 Markdown 操作（粗体、斜体、删除线、链接、列表、引用、代码、表格、插入段落与撤销重做）
-- 段落左侧悬停出现「+ / 六点柄」：+ 可在其后插入段落、标题、列表、引用、代码块、表格或分隔线；六点柄可拖动块排序，点击可复制、上移、下移或删除当前块
-- 默认隐藏关联到已归档项目的文档，工具栏眼睛按钮可切换；从已归档项目进入文档页时自动显示该项目的文档
-- 新建空白文档时可从快捷模板开始；文档页「更多」菜单里的「模板」可新建、编辑、删除模板，保存到当前账号，新文档模板按钮同步更新
-- 右侧标题大纲默认收起为贴边轨道，悬停展开，可固定成悬浮卡片
-- Mermaid 代码块（`` ```mermaid ``）直接渲染为 SVG，样式与前台文章一致，切换深浅色时按主题重绘
-- 支持表格、行内 HTML 预览；粘贴或拖入图片自动上传为站点附件并插入 Markdown，SVG（含内联标记 / data URI / 文件）自动栅格化为 PNG；进入文档页即预加载 Mermaid 脚本，打开含图表的文档时直接渲染
-- 支持查找替换：`Ctrl/⌘+F` 打开浮层，回车下一个、`Shift+回车` 上一个、`Esc` 关闭；可替换当前命中或全部替换，保留 Markdown 格式
-- 可关联项目、标签与多个待办；「属性」弹窗编辑关联，不打断正文；输入的新标签保存时自动加入项目，项目删标签 / 改标签名会同步清理或迁移文档关联，项目删除后文档保留但隐藏失效的标签
-- 删除待办时自动从关联文档里移除该待办；卡片上的项目 / 标签 / 待办徽标只展示仍然有效的关联
-- 文档页「更多」菜单里的「导入文章」只列当前账号名下的 Halo 文章，优先取 Markdown 原文；重复导入会更新已关联的文档，项目 / 待办等本地属性保持不变
-- 文档编辑器与右键菜单可「存为文章草稿」，默认保存为草稿并记录关联；已关联时改为更新草稿与标题，发布仍在 Halo 控制台确认
-- 文章与文档共用站点附件地址，图片无需搬运；存稿 / 导入沿用 Halo 控制台的文章权限，没有发文权限的账号会收到明确提示
-- 点击卡片直接打开编辑；卡片上的项目 / 标签 / 待办徽标可跳到项目页、该标签待办或具体待办（多个待办时先选一个）
-- 文档按项目分组展示：项目按文档数排序，未分类单独一组，组头显示项目状态与数量
-- 编辑器顶部「AI 修改」可输入修改意见，AI 返回完整正文预览；确认后替换正文并自动保存，不改标题和属性
-- 报告不再混在文档页，统一到侧栏「报告」模块查看
-- 搜索与筛选收在一行：项目、项目状态（未开始 / 开发中 / 测试中 / 已上线 / 维护中 / 已归档）、标签支持输入搜索匹配，可组合过滤；从待办跳转查看关联文档时会显示「关联待办」条件，可单独清除
-
-![文档编辑器](docs/screenshots/note-editor.png)
-
-### 报告
-
-- 侧栏「报告」集中展示所有周报、月报和年终总结，按年份分组，可按类型筛选、搜索标题或摘要
-- 点报告卡片打开文档编辑器；报告不会出现在文档页
-- 生成入口仍在概览页日历右上角「AI 周报 / AI 月报 / AI 年终总结」；旁边的周期按钮可以手动选择本期、上一期或自定义起止日期
-
-### Skill与 AGENTS
-
-- 侧栏「Skill」上传包含 `SKILL.md` 的 zip（压缩包 ≤10MB），支持一个 zip 内放多个Skill 目录批量导入（每个目录一个 `SKILL.md`，最多 50 个）；根目录 `SKILL.md` 按单个Skill处理，单个Skill解压后 ≤2MB
-- Skill 包内文本文件内联保存、二进制文件 base64 保存；编辑器可改名称、slug、描述、SKILL.md 正文、标记与关联项目，非 SKILL.md 文件只读预览或下载
-- 一个Skill可关联多个项目；Skill页按项目筛选，项目卡片显示「Skill N」并可从项目入口勾选 / 取消关联；支持删除、下载 zip 与单文件；导入时同名 slug 自动跳过，勾选「覆盖同名」才替换
-- 项目卡片右键「AGENTS.md」打开项目约定编辑，可插入模板、复制；一个项目一份
-- Agent 通过 MCP 工具 `list_skills` / `get_skill` / `list_project_skills` / `get_project_agents` 读取Skill与项目约定
-- 备份 ZIP 已包含Skill 包与项目 AGENTS
-
-### 搜索与设置
-
-- 左侧栏底部全局搜索跨待办、项目、命令、文档，点击结果跳到对应页面并带入关键词
-- 侧栏底部显示当前 Halo 用户的头像和昵称，点击直接打开「设置 → 账号」；昵称与头像读写 Halo 用户资料，保存后同步到 Halo 账号（独立服务没有 Halo 用户时回退到自己的账号设置）
-- 设置弹窗「数据备份」分类提供 ZIP 完整备份：包含待办、项目、命令、文档、Skill 包、项目 AGENTS、Git 历史、文档模板与设置，并附带文档引用的图片附件；流式下载，导入时重新上传并改写图片地址；支持合并与覆盖（覆盖前二次确认），保留完成时间、不用处理状态、项目状态与时间线、待办创建时间与文档关联（含关联文章）。设置与文档模板都按当前账号导出 / 导入
-
-### 外观与操作
-
-- 苹果 HIG 视觉：毛玻璃卡片、18px 圆角、胶囊按钮、最小 44px 点击区
-- 深色 / 浅色主题默认跟随系统，可手动切换并记住偏好
-- 桌面端侧栏可折叠，偏好写入本地存储；移动端单列布局
-- 工具区可整块折叠（搜索、筛选、排序、操作按钮）；快捷键在齿轮设置弹窗中分别配置：折叠全部（默认 `z+d+v`）、新建待办（默认 `n+t`，直接打开新建表单）、全局搜索（默认 `s+s`），均按顺序输入且焦点不在输入框或编辑器时生效
-- 各页数据内存缓存，切换页面先显示上次内容再静默刷新
-- 待办（含多选、项目 / 标签标题）、首屏进行中与日历明细、项目、文档、命令均支持右键快捷菜单；项目 / 标签标题右键可直接新建待办并自动带入对应项目与标签；编辑器正文有自己的 Markdown 菜单，编辑器外的输入框保留浏览器原生右键
-
-![深色模式](docs/screenshots/todos-dark.png)
-
-## 安装
-
-构建需要 JDK 21、Node 20。前端由 Gradle 自动构建并打包进 jar。
-
-```bash
-./gradlew build
-# 产物：build/libs/personal-workspace-0.6.295.jar
+```mermaid
+flowchart LR
+  Web["Vue 3 SPA"] -->|"/api/v1 + /workspace/api"| API["FastAPI"]
+  MCP["MCP (stdio)"] -->|"/api/v1 + Bearer PAT"| API
+  API --> PG[("PostgreSQL")]
+  API --> OBJ[("S3 兼容对象存储\nMinIO / OSS")]
+  API --> AI["OpenAI 兼容接口"]
+  Scheduler["APScheduler"] -. "入队" .-> Jobs[("workspace_jobs")]
+  API -. "入队" .-> Jobs
+  Worker["内嵌 / 独立 Worker"] -->|"FOR UPDATE SKIP LOCKED"| Jobs
+  Worker --> PG
+  Worker --> OBJ
+  Worker --> AI
 ```
 
-打开 Halo Console →「插件 → 安装」，上传 jar 并启用，然后访问 `/workspace`。
+- 浏览器与 Agent 只访问 FastAPI，不直连数据库。
+- 长任务（自动报告、自动备份、项目 Wiki 生成）写入 `workspace_jobs`，由 worker 抢占执行；单机默认应用内嵌 worker，多实例时关闭内嵌并单独运行 `python -m app.worker`。
+- 调度器只负责到点入队，用 PostgreSQL advisory lock 串行化 + 幂等 subject 保证多实例不重复。
+- 交互式 AI 调用（文档润色、导入、手动生成报告）同步执行，错误直接返回。
 
-本地起一个 Halo 调试：
+## 关键设计与面试可讲点
 
-```bash
-./gradlew haloServer   # 默认 8090
+1. **多租户隔离从查询层做死**
+   业务表 `owner` 存用户名，所有查询强制带当前身份；跨用户读取统一返回 404，不暴露资源是否存在。登录密码用 Argon2id，会话与个人令牌只存 SHA-256 摘要和过期时间，支持令牌吊销、管理员强制下线。
+
+2. **附件对象存储 + 预签名直传**
+   新附件存 S3 兼容对象存储，key 为 `attachments/<owner 摘要>/<sha 前两位>/<sha><扩展名>`，同 owner 相同内容自动去重。上传链路：`presign` 返回带 HMAC 完成令牌的 PUT URL（同内容已存在直接返回 `existing`）→ 浏览器直传对象存储 → `complete` 校验大小 / SHA-256 后写入元数据；下载经 owner 鉴权后 302 到短时预签名 URL。本地磁盘仍可作 `STORAGE_BACKEND=local` 回退，历史 `uploads/` 走兼容路由。
+
+3. **数据库任务队列，而不是进程内后台任务**
+   `workspace_jobs` 记录状态、payload、progress、result、attempts、`locked_until`。worker 用 `FOR UPDATE SKIP LOCKED` 并发抢占，带心跳超时回收、指数退避重试、按 subject 幂等入队；调度器与 worker 解耦后，自动报告 / 备份 / Wiki 生成在多实例下安全运行。
+
+4. **RAG 索引先跑通，再替换检索实现**
+   笔记和文本附件自动切块到 `workspace_chunks`，支持 `/rag/reindex` 全量重建；当前检索用纯 Python BM25（中文按字符 bigram）。分块表与检索实现解耦，后续接 embedding + pgvector / rerank / RRF 时只替换检索层；问答或 agent 入口等后续再加。
+
+5. **模块化单体，边界清晰**
+   后端 `app/core/`（基础设施）、`app/shared/`（跨模块工具）、`app/modules/<域>/`（自包含 `router` / `service` / `models` / `schemas` / `views`）；前端 `src/features/<域>/` 与 `src/shared/`；前后端业务域同名。对外 JSON 统一 camelCase，内部 Python 全 snake_case，通过 Pydantic alias 转换。
+
+6. **可观测性与工程化**
+   每个请求带 `X-Request-ID`；`/metrics` 输出 Prometheus 文本（管理员权限）；管理后台保留调用日志（最近 1000 条，落盘到数据目录，重启保留）与数据库操作审计；GitHub Actions 分别跑后端 pytest + ruff、前端类型检查 + 构建、MCP 构建。
+
+## 技术栈
+
+| 层 | 选型 |
+|---|---|
+| 后端 | Python 3.12、FastAPI、Pydantic v2、SQLAlchemy 2 async、Alembic、uv |
+| 数据库 | PostgreSQL（生产与开发），SQLite 内存库仅用于接口测试 |
+| 异步任务 | APScheduler 3（只入队）+ DB 队列 + worker 进程 |
+| 对象存储 | boto3 + S3 兼容协议（MinIO 本地 / 阿里云 OSS 生产） |
+| 检索 | `workspace_chunks` + 纯 Python BM25（中文 bigram） |
+| 前端 | Vue 3、TypeScript、Vite、Tailwind CSS 4、Vditor、Excalidraw |
+| MCP | TypeScript、`@modelcontextprotocol/sdk`、Zod |
+| 质量 | pytest、httpx、ruff、vue-tsc、GitHub Actions |
+
+## 目录结构
+
+```text
+server/                    FastAPI 后端（唯一后端）
+  app/
+    main.py                应用装配、中间件、生命周期、健康检查、/metrics
+    router.py              /api/v1 业务路由与 /workspace/api 页面网关装配
+    worker.py              独立异步任务 worker 入口
+    models.py              汇总注册全部 SQLAlchemy 模型
+    pages.py               登录 / 注册 / 工作台 HTML 外壳
+    core/                  配置、DB、依赖、错误、OpenAPI 文档、存储、对象存储、上传令牌、AI、审计、指标
+    shared/                跨模块通用工具
+    modules/               按业务域自包含：auth / projects / todos / notes / diagrams /
+                           commands / apis / skills / wiki / reports / rag / attachments / backup /
+                           jobs / search / changes / settings / admin（含管理后台页面与静态资源）
+  migrations/              Alembic 迁移
+  scripts/                 本机 MinIO、附件迁移、Skill 打包等脚本
+  docs/                    架构 / 接口 / 账号与安全 / 部署
+  tests/                   接口测试（内存 SQLite）
+web/                       Vue 3 前端（features/<域> + shared）
+mcp/                       MCP stdio 服务（TypeScript）
+archive/legacy-plugin/     已归档的历史 Java 插件实现，不参与当前构建
+skills/                    内置 Skill 源文件（repo-wiki）
 ```
 
-Windows 下如果工作目录被解析成盘符路径导致 R2DBC 报错，用显式路径启动：
+## 快速开始
+
+前置：Python 3.12+ 与 [uv](https://docs.astral.sh/uv/)、PostgreSQL（开发可先用 SQLite）、Node.js 20+、可选 MinIO。
+
+### 1. 后端
 
 ```bash
-java -jar halo.jar --halo.work-dir=D:/path/to/work
+cd server
+uv sync
+cp .env.example .env          # 按需填数据库、AI、对象存储配置
+uv run alembic upgrade head
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-仅调试前端：
+不想先装 PostgreSQL 时可用 SQLite 快速预览：
 
 ```bash
-cd ui
+cd server
+DATABASE_URL=sqlite+aiosqlite:///./dev.db AUTO_REPORT_ENABLED=false \
+  uv run alembic upgrade head
+DATABASE_URL=sqlite+aiosqlite:///./dev.db AUTO_REPORT_ENABLED=false \
+  uv run uvicorn app.main:app --port 8000
+```
+
+### 2. 前端
+
+```bash
+cd web
 pnpm install
-pnpm run dev      # 热更新，接口仍指向 Halo 站点
-pnpm run typecheck
-pnpm run build    # 先复制 Vditor 静态资源，再构建 ui/build/dist
+pnpm build                    # 产物 build/dist 由 server 直接托管
 ```
 
-## 配置
+### 3. 打开工作台
 
-侧栏左下角齿轮打开 VS Code 风格设置弹窗，左侧分类、右侧内容，可搜索；不再需要在 Halo 插件设置页修改：
+访问 `http://127.0.0.1:8000/workspace`，首次到 `/register` 建账号（第一个注册用户是管理员）。接口交互文档在 `/docs`（Swagger UI，含应用说明、标签分组、全部接口中文摘要 / 说明、统一错误结构与模型示例），管理后台在 `/admin`。
 
-- **快捷键**：整块折叠（默认 `z+d+v`）、新建待办（默认 `n+t`，直接打开新建表单）、全局搜索（默认 `s+s`），按顺序输入且焦点不在输入框或编辑器时生效；保存后刷新页面生效
-- **AI 设置**：接口地址（Base URL，如 `https://api.deepseek.com/v1`，无需带 `/chat/completions`）、模型名、API Key；任意 OpenAI 兼容接口均可，留空则关闭 AI 识别，规则导入照常使用。OpenCode Go 填 `https://opencode.ai/inference/go/v1`，模型名从 `/v1/models` 选择（如 `deepseek-v4.1-flash`），插件会自动带 `x-opencode-session` 请求头；填完可直接点「测试连接」验证地址、模型和 Key 是否可用
-- **报告人姓名 / 团队名称**：报告负责人一栏与正文抬头
-- **通用写作要求**：结果导向、模块级归纳、不编造数据等要求，叠加到三种报告上；留空使用内置默认
-- **报告模板**：周报、月报、年终总结各一份 Markdown 结构模板；留空使用各自内置模板，保存后下一次生成立即生效
-- **自动生成**：可分别开启周报、月报、年终总结，星期 / 日期 / 时间都可改；每种报告可单独选择关联到哪个待办，留空则自动匹配同名待办（如「写周报」「年终总结」），选中的待办被删除时也退回同名匹配；按服务器时区执行，生成后写入同标题报告文档，同一类型同一天只跑一次
-- **Git 提交素材**：项目里导入的 Git 历史会按作者时间归入统计周期，和待办、文档一起交给 AI；需要只统计自己的提交时，导入时加 `--author="你的名字"`，或者在通用写作要求里写明作者名
-- **数据备份**：原侧栏「备份」页已并入设置弹窗，导出 / 导入完整 ZIP
-- 设置按登录用户隔离：快捷键、AI 配置、报告模板、自动生成开关都只属于当前账号；备份同样只包含当前账号数据
+### 4. MCP（可选）
 
-## 安全模型
+```bash
+cd mcp
+npm install
+npm run build
+```
 
-优先级：安全 > 功能 > UI。
+在客户端配置环境变量 `WORKSPACE_BASE_URL=http://127.0.0.1:8000` 与 `WORKSPACE_TOKEN_FILE=<保存 pat_ 令牌的文件>`，详见 [mcp/README.md](mcp/README.md)。
 
-- **认证**：`/apis/api.workspace.halo.run/**` 由 `WorkspaceApiAuthFilter` 先加载会话，未登录直接返回 401 JSON，不重定向；只有页面 `/workspace` 会 302 到登录页
-- **所有者隔离**：唯一数据访问层 `WorkspaceDataAccess`，所有查询附加 `spec.owner = 当前用户`；请求体里的 `owner` 一律丢弃
-- **权限**：业务读写全部走自定义 `CustomEndpoint`；角色模板 `personal-workspace-authenticated` 只聚合到已登录角色，不授予 automatic CRD 接口权限
-- **CSRF**：沿用 Halo 原生机制，`/apis` 路径由 Halo 的 CsrfConfigurer 豁免，依赖 `SameSite` 会话 Cookie
-- **校验**：DTO 显式校验；请求体上限 待办 / 项目 / 命令 64KB、文档 256KB、图片 8MB、ZIP 备份 512MB；文档正文 ≤200000 字符
-- **破坏性操作**：所有 DELETE 必须带 `confirm=true`，备份覆盖导入必须传 `replace=true` 并二次确认
-- **内容安全**：文档图片只接受 `image/*`；项目链接只放行 http/https 与站内相对路径
-- **已知边界**：Halo 超级管理员天然拥有全部 CRD 权限，这是平台设计；普通登录用户不具备
+## 常用配置
 
-## API
+完整列表见 [server/docs/deploy.md](server/docs/deploy.md)。
 
-Base：`/apis/api.workspace.halo.run/v1alpha1`，所有响应带 `Cache-Control: no-store`。
+| 变量 | 说明 |
+|---|---|
+| `DATABASE_URL` | PostgreSQL 连接串；测试用 `sqlite+aiosqlite://` |
+| `WORKSPACE_DATA_DIR` | 本地数据目录（回退附件、历史图片、备份、Wiki 临时文件、技能包） |
+| `WORKSPACE_REGISTRATION` | 是否开放注册，默认 `true`；公网建议关闭 |
+| `STORAGE_BACKEND` | `local` 本地磁盘；`s3` 使用 S3 兼容对象存储 |
+| `S3_ENDPOINT` / `S3_PUBLIC_ENDPOINT` | 对象存储服务端地址 / 浏览器可达地址 |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` / `S3_REGION` | 对象存储凭证与 bucket；bucket 不存在时启动自动创建 |
+| `S3_FORCE_PATH_STYLE` / `S3_PRESIGN_EXPIRES` | MinIO 通常 `true`；预签名有效期秒数 |
+| `UPLOAD_SIGNING_KEY` | 预签名上传完成令牌 HMAC 密钥；留空回落 `WORKSPACE_TOKEN` |
+| `AI_BASE_URL` / `AI_MODEL` / `AI_API_KEY` | OpenAI 兼容接口；页面设置可覆盖 |
+| `AUTO_REPORT_ENABLED` | 是否启动自动报告 / 自动备份调度，默认 `true` |
+| `WORKER_ENABLED` / `WORKER_POLL_SECONDS` | 单机内嵌 worker 开关与轮询间隔 |
+| `BUILTIN_SKILLS_ENABLED` / `BUILTIN_SKILLS_DIR` | 内置 `repo-wiki` / `archify` 技能开关与源目录 |
+| `LOCAL_GIT_ENABLED` | 是否允许本地仓库 Git 同步，默认 `true` |
+| `ARCHIFY_DIR` / `NODE_BINARY` / `WIKI_MAX_DOMAINS` | 项目 Wiki 生成依赖与单次生成业务域上限 |
 
-界面上的「标签」对应数据里的 `modules`，「标记」对应 `tags`；本次只调整显示名称，字段和接口未变。
+密钥只放环境变量或本地 `.env`，不要提交到仓库。
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/todos` | 列表，参数 `q`、`status=all\|open\|done\|dismissed`、`priority`、`page`、`size`（默认 20，上限 500） |
-| GET | `/todos/{name}` | 详情，非本人数据 404 |
-| POST | `/todos` | 创建 |
-| PUT | `/todos/{name}` | 更新 |
-| DELETE | `/todos/{name}?confirm=true` | 删除，缺少 `confirm` 返回 400 |
-| GET | `/projects` | 项目列表，按创建时间升序 |
-| POST | `/projects` | 创建项目 |
-| PUT | `/projects/{name}` | 更新项目；未传的状态 / 备注 / 链接保持原值 |
-| PUT | `/projects/{name}/modules/rename` | 重命名标签，body `{from,to}`，原子迁移引用旧名的待办 |
-| DELETE | `/projects/{name}?confirm=true` | 删除项目；项目下仍有待办返回 409 |
-| GET | `/commands` | 命令列表，按创建时间倒序 |
-| POST | `/commands` | 创建命令 |
-| PUT | `/commands/{name}` | 更新命令 |
-| DELETE | `/commands/{name}?confirm=true` | 删除命令 |
-| GET | `/notes` | 文档列表，含摘要、关联与更新时间 |
-| POST | `/notes` | 创建文档；带 `linkPost=<postName>` 时按文章去重导入或更新 |
-| POST | `/notes/ai-edit` | 按用户意见让 AI 改写文档正文，body `{title?,content,instruction}`，返回 `{content}` |
-| PUT | `/notes/{name}` | 更新文档，服务端刷新 `updatedAt`；带 `linkPost=<postName>` 时同时关联文章 |
-| DELETE | `/notes/{name}?confirm=true` | 删除文档 |
-| GET | `/skills?keyword=&project=` | Skill列表（不含正文与文件内容） |
-| POST | `/skills?overwrite=true\|false` | 上传Skill zip（multipart `file`），支持批量；默认跳过同名，返回 `{total,imported,skipped}` |
-| GET | `/skills/{name}` | Skill详情（含 SKILL.md 与文件内容） |
-| PUT | `/skills/{name}` | 更新Skill元数据、正文、关联项目与标记 |
-| PUT | `/skills/{name}/projects` | 只更新Skill关联项目，body `{projects:[...]}` |
-| DELETE | `/skills/{name}?confirm=true` | 删除Skill |
-| GET | `/skills/{name}/download` | 下载Skill zip |
-| GET | `/skills/{name}/file?path=` | 下载Skill内单个文件 |
-| GET | `/projects/{name}/agents` | 读取项目 AGENTS.md |
-| PUT | `/projects/{name}/agents` | 保存项目 AGENTS.md，body `{content}` |
-| GET | `/projects/{name}/git` | 读取项目 Git 历史 `{project,importedAt,commits}` |
-| PUT | `/projects/{name}/git` | 整体覆盖导入，body `{commits:[...]}` |
-| DELETE | `/projects/{name}/git?confirm=true` | 清空项目 Git 历史 |
-| POST | `/images` | 上传文档图片（multipart `file`），返回 `{url}` |
-| GET | `/search?q=` | 跨待办 / 项目 / 命令 / 文档搜索，每类最多 8 条 |
-| POST | `/report` | 兼容旧入口，生成 AI 报告，body `{view,start,end}` |
-| POST | `/workspace/api/report` | 页面接口，生成周报 / 月报 / 年终总结，body `{view,start,end}` |
-| GET | `/backup` | 导出完整 ZIP（数据 + 文档图片附件） |
-| POST | `/backup?replace=true\|false` | 导入完整 ZIP 备份（multipart `file`） |
+## 测试与构建
 
-AI 识别走页面接口：`POST /workspace/api/ai-import`，body `{text}`（≤20000 字符），会话鉴权并校验 CSRF；未配置返回 503，模型报错 502，超时 504。
+```bash
+# 后端
+cd server
+uv run pytest -q
+uv run ruff check .
 
-文档模板走页面接口：`GET/PUT /workspace/api/note-templates`，会话鉴权并校验 CSRF。`GET` 返回 `{templates:[...] | null}`，`null` 表示尚未自定义（前端使用内置模板）；`PUT` body `{templates:[{name,content}]}`，最多 20 个模板，名称 ≤50 字、单个正文 ≤8000 字。
+# 前端
+cd web
+pnpm typecheck
+pnpm build
 
-请求体字段：
+# MCP
+cd mcp
+npm run build
+npm test
+```
 
-- 待办：`title`（必填 ≤200）、`detail`（≤5000）、`priority`（必填 `HIGH/MEDIUM/LOW`）、`project`、`module`（≤32）、`dueDate`、`completed`、`dismissed`、`createdAt`、`reporter`、`recurrence`（`NONE/DAILY/WEEKLY/MONTHLY/YEARLY`，非 `NONE` 时必须有 `dueDate`）、`source`（`USER/AGENT`，仅创建时生效，默认 `USER`）；`completedAt` / `dismissedAt` / `projectStatus`（项目状态快照）/ `seriesId`（重复系列）/ `autoGenerated`（是否为重复规则自动生成）由服务端维护
-- 项目：`title`、`modules`（≤20）、`status`（`NOT_STARTED/DEV/TEST/RELEASED/MAINTENANCE/ARCHIVED`，旧数据 `ACCEPTED` 按 `ARCHIVED` 返回）、`note`、`links`（≤20）、`tags`（≤10）、`source`（`USER/AGENT`，仅创建时生效，默认 `USER`）；`statusHistory` 可选，最多 100 段，每段为 `{status, startedAt}`，日期需升序、相邻状态不能相同，最后一段状态即当前状态
-- Git 历史：`commits`（≤2000 条），每条为 `{hash, parents, author, authoredAt, subject, refs}`；`importedAt` 由服务端维护，重复 hash 去重后按作者时间倒序
-- 命令：`title`、`command`（≤5000）、`note`、`category`、`project`（可选）、`tags`
-- 文档：`title`、`content`（≤200000）、`project`、`module`、`todos`（≤50）、`tags`
-- Skill：`title`（≤200）、`slug`（小写字母 / 数字 / 连字符）、`description`（≤1000）、`content`（≤200000）、`projects`（≤200）、`tags`（≤20）；文件清单由 zip 导入维护
+CI 配置在 `.github/workflows/ci.yml`，分为 `server`、`web`、`mcp` 三个任务。
 
-错误统一为 `{"error":{"code":"...","message":"..."}}`：400 参数错误、401 未登录、404 不存在或非本人、409 冲突、413 请求体过大、500 服务异常。
+## 文档
 
-## MCP（本地 stdio）
+| 文档 | 内容 |
+|---|---|
+| [server/docs/architecture.md](server/docs/architecture.md) | 分层、模块职责、数据模型、任务队列、对象存储、RAG 与边界 |
+| [server/docs/api.md](server/docs/api.md) | `/api/v1`、`/workspace/api`、管理后台接口清单与示例 |
+| [server/docs/auth.md](server/docs/auth.md) | 注册登录、会话、个人令牌、角色与用户隔离 |
+| [server/docs/deploy.md](server/docs/deploy.md) | 环境变量、PostgreSQL、MinIO/OSS、systemd、nginx、备份 |
+| [server/README.md](server/README.md) | 后端服务开发说明与常用命令 |
+| [mcp/README.md](mcp/README.md) | MCP 客户端配置与工具说明 |
 
-`plugin/mcp/` 提供本地 stdio MCP 服务，让 Qoder、Claude Desktop 等 AI 客户端查询和改动待办、项目、文档与命令。个人令牌、构建方式与客户端配置见 [plugin/mcp/README.md](plugin/mcp/README.md)。
+## 后续方向
 
-Agent 记录约定：`create_todo` 只接受 `completed=true`，自动写入 `source=AGENT`，并在同项目内查重：标题相同（忽略空格与标点）直接拒绝，标题相似时列出疑似待办要求确认，确认不同再带 `allowDuplicate=true` 新建；`create_project` 自动标记 `source=AGENT` 并按标题去重。服务端也会拒绝创建未完成的 `source=AGENT` 待办。人工记录走网页表单，默认 `source=USER`。工作台会把两类来源用「Agent 记录 / Agent 创建」徽标区分。
-
-## 数据模型
-
-工作台数据用 `workspace.halo.run/v1alpha1` CRD 存储，`spec.owner` 存 Halo 用户名：
-
-| Kind | 用途 | 索引 |
-| --- | --- | --- |
-| WorkspaceTodo | 待办（项目、标签、项目状态快照、截止日期、重复规则、完成 / 不用处理时间、来源） | owner、completed、dismissed、priority、dueDate、title、detail、tags |
-| WorkspaceProject | 项目（标签、状态与状态时间线、备注、链接、来源） | owner |
-| WorkspaceQuickCmd | 快速命令（命令、分类、可选关联项目） | owner |
-| WorkspaceNote | 文档（Markdown 正文、关联、更新时间） | owner |
-| WorkspaceProjectGit | 项目 Git 历史（提交 hash、父提交、作者、时间、refs） | owner、project |
-
-索引在 `PersonalWorkspacePlugin.start()` 注册、`stop()` 注销。文档图片作为站点附件存储，正文只记 URL。
-
-## 后续扩展
-
-命令变量、拖拽排序与跨设备同步筛选视图属于可选增强，不影响当前功能闭环。
+- 检索升级：embedding + pgvector、rerank、关键词 / 向量 RRF 融合与离线评测集
+- 附件解析：PDF / Office 文本抽取、图片 OCR，按 `text_status` 增量建索引
+- 可观测性：集中指标与日志、任务队列后台面板
+- 部署：提供 compose 与端到端测试，降低本地和云端启动成本

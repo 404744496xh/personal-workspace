@@ -121,7 +121,7 @@ async def test_delete_project_with_todos_conflicts(client):
         f"{PREFIX}/todos", json={"title": "任务", "priority": "LOW", "project": name}
     )
 
-    response = await client.delete(f"{PREFIX}/projects/{name}")
+    response = await client.delete(f"{PREFIX}/projects/{name}", params={"confirm": "true"})
     assert response.status_code == 409
     assert "1 个待办" in response.json()["error"]["message"]
 
@@ -130,7 +130,7 @@ async def test_delete_empty_project(client):
     project = await client.post(f"{PREFIX}/projects", json=project_payload())
     name = project.json()["name"]
 
-    response = await client.delete(f"{PREFIX}/projects/{name}")
+    response = await client.delete(f"{PREFIX}/projects/{name}", params={"confirm": "true"})
     assert response.status_code == 204
     assert (await client.get(f"{PREFIX}/projects")).json() == []
 
@@ -160,13 +160,14 @@ async def test_create_todo_freezes_project_status(client):
 
 
 async def test_module_must_belong_to_project(client):
+    # 和插件一致：标签不属于项目时丢弃标签，不阻断写入
     project = await create_project(client, modules=["后端"])
     response = await client.post(
         f"{PREFIX}/todos",
         json=todo_payload(project=project["name"], module="不存在"),
     )
-    assert response.status_code == 400
-    assert "标签" in response.json()["error"]["message"]
+    assert response.status_code == 200
+    assert response.json()["module"] is None
 
 
 async def test_list_filters_and_pagination(client):
@@ -274,7 +275,7 @@ async def test_delete_todo(client):
     created = await client.post(f"{PREFIX}/todos", json=todo_payload())
     name = created.json()["name"]
 
-    assert (await client.delete(f"{PREFIX}/todos/{name}")).status_code == 204
+    assert (await client.delete(f"{PREFIX}/todos/{name}", params={"confirm": "true"})).status_code == 204
     assert (await client.get(f"{PREFIX}/todos/{name}")).status_code == 404
 
 # ---------------------------------------------------------------- test_notes.py
@@ -298,39 +299,6 @@ async def test_note_crud_and_excerpt(client):
         json=note_payload(title="周会记录", content="改过的内容", tags=["会议"]),
     )
     assert updated.json()["tags"] == ["会议"]
-
-
-async def test_import_from_post_keeps_single_note(client):
-    first = await client.post(
-        f"{PREFIX}/notes",
-        params={"linkPost": "hello-world"},
-        json=note_payload(title="导入标题", content="正文一", project="p1"),
-    )
-    assert first.status_code == 200
-    name = first.json()["name"]
-
-    second = await client.post(
-        f"{PREFIX}/notes",
-        params={"linkPost": "hello-world"},
-        json=note_payload(title="新标题", content="正文二"),
-    )
-    assert second.status_code == 200
-    assert second.json()["name"] == name
-    assert second.json()["title"] == "新标题"
-    assert second.json()["content"] == "正文二"
-
-    items = (await client.get(f"{PREFIX}/notes")).json()
-    assert len(items) == 1
-
-
-async def test_invalid_post_name_rejected(client):
-    response = await client.post(
-        f"{PREFIX}/notes",
-        params={"linkPost": "Bad Name!"},
-        json=note_payload(),
-    )
-    assert response.status_code == 400
-    assert "文章标识" in response.json()["error"]["message"]
 
 
 async def test_delete_note_requires_confirm(client):

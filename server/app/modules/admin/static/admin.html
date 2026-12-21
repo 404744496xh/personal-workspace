@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>管理后台 · 个人工作台</title>
+  <script>try{var t=localStorage.getItem("ws-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+  <style>__CSS__</style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h6v6h-6v-6z"/></svg>
+        </div>
+        <div><b>管理后台</b><span>Workspace</span></div>
+      </div>
+      <nav class="nav" aria-label="后台导航">
+        <button data-tab="users" class="active">
+          <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.7-3 3-4.8 5.5-4.8s4.8 1.8 5.5 4.8"/><path d="M16 8.2a2.6 2.6 0 1 1 0 5.2M17.5 19c-.2-1.6-.8-2.9-1.7-3.8"/></svg>
+          用户管理
+        </button>
+        <button data-tab="logs">
+          <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          调用日志
+        </button>
+        <button data-tab="call">
+          <svg viewBox="0 0 24 24"><path d="M8 9l-3 3 3 3M16 9l3 3-3 3M13.5 6l-3 12"/></svg>
+          接口调试
+        </button>
+        <button data-tab="audit">
+          <svg viewBox="0 0 24 24"><path d="M6 4h12v16H6z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
+          操作审计
+        </button>
+        <button data-tab="system">
+          <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="6" rx="2"/><rect x="4" y="13" width="16" height="6" rx="2"/><path d="M8 8h.01M8 16h.01"/></svg>
+          系统状态
+        </button>
+      </nav>
+      <div class="spacer"></div>
+      <div class="foot">
+        <div class="who"><span class="avatar">__INITIAL__</span><span>__USERNAME__</span></div>
+        <a href="/workspace">返回工作台</a>
+        <a href="/logout">退出登录</a>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="page-title">用户管理</h1>
+          <p id="page-sub">账号、角色与停用状态</p>
+        </div>
+        <div class="spacer"></div>
+        <button class="icon-btn" id="theme-toggle" title="切换深浅模式" aria-label="切换深浅模式">
+          <svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
+        </button>
+        <span class="chip" id="service-chip"><span class="dot" id="service-dot"></span><span id="service-label">检测中…</span></span>
+      </header>
+
+      <main class="content">
+        <section id="panel-users">
+          <div class="stats">
+            <div class="stat"><div class="label">用户总数</div><div class="value tnum" id="stat-users">-</div><div class="hint">含已停用</div></div>
+            <div class="stat"><div class="label">管理员</div><div class="value tnum" id="stat-admins">-</div><div class="hint">可进入后台</div></div>
+            <div class="stat"><div class="label">已停用</div><div class="value tnum" id="stat-disabled">-</div><div class="hint">会话已失效</div></div>
+            <div class="stat"><div class="label">请求总数</div><div class="value tnum" id="stat-requests">-</div><div class="hint">本次启动以来</div></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>用户列表</h2>
+              <div class="spacer"></div>
+              <div class="toolbar">
+                <input type="search" id="user-search" placeholder="搜索用户名或显示名称" />
+                <select id="user-role">
+                  <option value="">全部角色</option>
+                  <option value="admin">管理员</option>
+                  <option value="member">成员</option>
+                </select>
+                <select id="user-status">
+                  <option value="">全部状态</option>
+                  <option value="on">正常</option>
+                  <option value="off">已停用</option>
+                </select>
+                <button class="btn primary" id="open-create-user">新建用户</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <table>
+                <thead>
+                  <tr><th>用户</th><th>角色</th><th>状态</th><th class="nowrap">最近活跃</th><th class="right">操作</th></tr>
+                </thead>
+                <tbody id="user-rows"></tbody>
+              </table>
+              <div class="empty" id="user-empty" hidden>
+                <div class="icon"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div>
+                没有匹配的用户
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="panel-logs" hidden>
+          <div class="stats">
+            <div class="stat"><div class="label">请求数</div><div class="value tnum" id="log-total">-</div><div class="hint">最近 1000 条以内</div></div>
+            <div class="stat"><div class="label">错误数</div><div class="value tnum" id="log-errors">-</div><div class="hint">状态码 ≥ 400</div></div>
+            <div class="stat"><div class="label">平均耗时</div><div class="value tnum" id="log-avg">-</div><div class="hint">毫秒</div></div>
+            <div class="stat"><div class="label">错误率</div><div class="value tnum" id="log-rate">-</div><div class="hint">错误 / 总数</div></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>调用记录</h2>
+              <div class="spacer"></div>
+              <div class="toolbar log-actions">
+                <label class="switch">
+                  <input type="checkbox" id="live-toggle" />
+                  <span class="track"></span>
+                  实时
+                </label>
+                <select id="live-interval">
+                  <option value="5">5 秒</option>
+                  <option value="10">10 秒</option>
+                  <option value="30">30 秒</option>
+                </select>
+                <button class="btn ghost" id="refresh-logs">刷新</button>
+                <button class="btn ghost" id="export-logs-json">导出 JSON</button>
+                <button class="btn ghost" id="export-logs-csv">导出 CSV</button>
+              </div>
+            </div>
+            <div class="card-filter">
+              <label class="filter-field">
+                <span>时间范围</span>
+                <select id="log-minutes">
+                  <option value="15">最近 15 分钟</option>
+                  <option value="60" selected>最近 1 小时</option>
+                  <option value="1440">最近 24 小时</option>
+                  <option value="0">全部</option>
+                </select>
+              </label>
+              <label class="filter-field">
+                <span>方法</span>
+                <select id="log-method">
+                  <option value="">全部方法</option>
+                  <option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option>
+                </select>
+              </label>
+              <label class="filter-field">
+                <span>状态</span>
+                <select id="log-status">
+                  <option value="">全部状态</option>
+                  <option value="2">2xx</option>
+                  <option value="4">4xx</option>
+                  <option value="5">5xx</option>
+                  <option value="error">全部错误</option>
+                </select>
+              </label>
+              <label class="filter-field">
+                <span>耗时</span>
+                <select id="log-slow">
+                  <option value="">全部耗时</option>
+                  <option value="500">≥ 500 ms</option>
+                  <option value="1000">≥ 1 s</option>
+                  <option value="3000">≥ 3 s</option>
+                </select>
+              </label>
+              <label class="filter-field">
+                <span>用户</span>
+                <input type="search" id="log-user" placeholder="用户名" />
+              </label>
+              <label class="filter-field">
+                <span>路径</span>
+                <input type="search" id="log-path" placeholder="/apis/..." />
+              </label>
+            </div>
+            <div class="card-body">
+              <table>
+                <thead>
+                  <tr><th class="nowrap">时间</th><th>方法</th><th>路径</th><th class="nowrap">状态</th><th class="right nowrap">耗时</th><th>用户</th></tr>
+                </thead>
+                <tbody id="log-rows"></tbody>
+              </table>
+              <div class="empty" id="log-empty" hidden>
+                <div class="icon"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div>
+                当前筛选下没有记录
+              </div>
+            </div>
+          </div>
+          <p class="muted" style="font-size:12px;margin:10px 2px 0">
+            日志保存在进程内存，最多 1000 条，重启后清空；点击一行查看详情。
+          </p>
+        </section>
+
+        <section id="panel-call" hidden>
+          <div class="console">
+            <div class="card endpoint-card">
+              <div class="card-head">
+                <h2>接口列表</h2>
+                <div class="spacer"></div>
+                <span class="tnum muted" id="endpoint-count" style="font-size:11px"></span>
+              </div>
+              <div class="card-body endpoint-body">
+                <input type="search" id="endpoint-search" placeholder="搜索接口名称或路径" />
+                <div class="endpoint-list" id="endpoint-list">
+                  <div class="empty">加载中…</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="console-main">
+              <div class="card">
+                <div class="card-head">
+                  <h2>请求</h2>
+                  <div class="spacer"></div>
+                  <span class="muted" id="call-selected-label" style="font-size:12px">未选择接口</span>
+                </div>
+                <div class="card-body">
+                  <div class="request-summary">
+                    <span class="method" id="call-method-badge">—</span>
+                    <span class="mono request-path" id="call-path-preview">从左侧选择一个接口，自动填入请求</span>
+                  </div>
+                  <div id="call-fields" hidden>
+                    <div class="param-fields" id="call-path-params" hidden></div>
+                    <div class="query-field">
+                      <label for="call-query">查询参数</label>
+                      <input id="call-query" placeholder="可选，如 confirm=true&amp;status=OPEN" />
+                      <div class="query-hints" id="call-query-hints" hidden></div>
+                    </div>
+                    <div id="call-body-wrap">
+                      <textarea id="call-body" placeholder="请求体（JSON）"></textarea>
+                    </div>
+                    <div class="upload-fields" id="call-upload" hidden></div>
+                  </div>
+                  <div class="actions">
+                    <span class="muted" style="font-size:11px">仅可调用本站已注册接口</span>
+                    <span class="spacer"></span>
+                    <button class="btn ghost" id="format-body" hidden>格式化</button>
+                    <button class="btn primary" id="send-call" disabled>发送</button>
+                  </div>
+                  <div class="history" id="call-history"></div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <h2>响应</h2>
+                  <div class="spacer"></div>
+                  <div class="tabs" id="response-tabs">
+                    <button data-view="body" class="active">Body</button>
+                    <button data-view="headers">Headers</button>
+                  </div>
+                  <button class="icon-btn" id="copy-response" title="复制响应" aria-label="复制响应">
+                    <svg viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M6 15V6a2 2 0 0 1 2-2h8"/></svg>
+                  </button>
+                </div>
+                <div class="card-body">
+                  <div class="response-meta">
+                    <span class="pill" id="resp-status">未发送</span>
+                    <span id="resp-time" class="tnum">-</span>
+                    <span id="resp-size" class="tnum">-</span>
+                  </div>
+                  <pre id="resp-body">等待请求…</pre>
+                  <pre id="resp-headers" hidden>—</pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="panel-audit" hidden>
+          <div class="stats cols-3">
+            <div class="stat"><div class="label">审计事件</div><div class="value tnum" id="audit-total">-</div><div class="hint">管理员操作 + 登录失败</div></div>
+            <div class="stat"><div class="label">管理员操作</div><div class="value tnum" id="audit-admin">-</div><div class="hint">用户与系统设置变更</div></div>
+            <div class="stat"><div class="label">登录失败</div><div class="value tnum" id="audit-login">-</div><div class="hint">密码错误、停用账号、频率限制</div></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h2>操作与登录记录</h2>
+              <div class="spacer"></div>
+              <div class="toolbar">
+                <input type="search" id="audit-search" placeholder="搜索操作者或对象" />
+                <select id="audit-category">
+                  <option value="">全部类型</option>
+                  <option value="admin">管理员操作</option>
+                  <option value="login">登录失败</option>
+                </select>
+                <select id="audit-minutes">
+                  <option value="15">最近 15 分钟</option>
+                  <option value="60">最近 1 小时</option>
+                  <option value="1440" selected>最近 24 小时</option>
+                  <option value="0">全部</option>
+                </select>
+                <button class="btn ghost" id="refresh-audit">刷新</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <table>
+                <thead>
+                  <tr><th class="nowrap">时间</th><th>类型</th><th>操作</th><th>操作者</th><th>对象</th><th>详情</th><th>IP</th></tr>
+                </thead>
+                <tbody id="audit-rows"></tbody>
+              </table>
+              <div class="empty" id="audit-empty" hidden>
+                <div class="icon"><svg viewBox="0 0 24 24"><path d="M6 4h12v16H6z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></div>
+                当前筛选下没有记录
+              </div>
+            </div>
+          </div>
+          <p class="muted" style="font-size:12px;margin:10px 2px 0">
+            管理员用户变更、系统设置修改与登录失败会落库保存；普通接口调用请查看「调用日志」。
+          </p>
+        </section>
+
+        <section id="panel-system" hidden>
+          <div class="stats">
+            <div class="stat"><div class="label">服务状态</div><div class="value" id="sys-status" style="font-size:22px">-</div><div class="hint" id="sys-version">-</div></div>
+            <div class="stat"><div class="label">已运行</div><div class="value tnum" id="sys-uptime" style="font-size:22px">-</div><div class="hint">启动以来</div></div>
+            <div class="stat"><div class="label">数据库</div><div class="value" id="sys-db" style="font-size:22px">-</div><div class="hint" id="sys-db-meta">-</div></div>
+            <div class="stat"><div class="label">数据目录占用</div><div class="value tnum" id="sys-data" style="font-size:22px">-</div><div class="hint" id="sys-disk-meta">-</div></div>
+          </div>
+          <div class="system-grid">
+            <div class="card">
+              <div class="card-head">
+                <h2>调度与自动化</h2>
+                <div class="spacer"></div>
+                <button class="btn ghost" id="refresh-status">刷新</button>
+              </div>
+              <div class="card-body">
+                <div class="info-list">
+                  <div class="info-row"><span>调度器</span><b id="sys-scheduler-state">-</b></div>
+                  <div class="info-row"><span>下次自动报告</span><b id="sys-next-report" class="tnum">-</b></div>
+                  <div class="info-row"><span>下次自动备份</span><b id="sys-next-backup" class="tnum">-</b></div>
+                  <div class="info-row"><span>启用自动报告的用户</span><b id="sys-report-users" class="tnum">-</b></div>
+                  <div class="info-row"><span>启用自动备份的用户</span><b id="sys-backup-users" class="tnum">-</b></div>
+                </div>
+                <p class="muted" style="font-size:11px;margin:12px 2px 0;word-break:break-all" id="sys-data-path"></p>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h2>注册与安全</h2></div>
+              <div class="card-body">
+                <label class="switch">
+                  <input type="checkbox" id="registration-toggle" />
+                  <span class="track"></span>
+                  允许自助注册
+                </label>
+                <p class="muted" style="font-size:12px;margin:12px 2px 0;line-height:1.6">
+                  关闭后登录页不再显示注册入口，注册接口返回 403；已有账号仍可登录，管理员仍可在用户管理里创建账号。
+                </p>
+                <p class="soft" style="font-size:11px;margin:8px 2px 0" id="registration-env"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 新建用户 -->
+  <div class="modal" id="modal-user">
+    <div class="panel">
+      <header><h3>新建用户</h3><p>用户名创建后不可修改，密码至少 10 位且含字母和数字。</p></header>
+      <div class="fields">
+        <label>用户名<input id="new-username" placeholder="3-32 位小写字母、数字、_ 或 -" /></label>
+        <label>显示名称<input id="new-display" placeholder="可选，默认与用户名相同" /></label>
+        <label>初始密码<input id="new-password" type="password" placeholder="至少 10 位，含字母和数字" /></label>
+        <label>角色
+          <select id="new-role"><option value="member">成员</option><option value="admin">管理员</option></select>
+        </label>
+      </div>
+      <footer>
+        <button class="btn ghost" data-close="modal-user">取消</button>
+        <button class="btn primary" id="create-user">创建</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- 重置密码 -->
+  <div class="modal" id="modal-reset">
+    <div class="panel">
+      <header><h3>重置密码</h3><p id="reset-hint">设置新密码后，该用户的所有会话会立即失效。</p></header>
+      <div class="fields">
+        <label>新密码<input id="reset-password" type="password" placeholder="至少 10 位，含字母和数字" /></label>
+      </div>
+      <footer>
+        <button class="btn ghost" data-close="modal-reset">取消</button>
+        <button class="btn danger" id="confirm-reset">确认重置</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- 通用确认 -->
+  <div class="modal" id="modal-confirm">
+    <div class="panel">
+      <header><h3 id="confirm-title">确认操作</h3><p id="confirm-text"></p></header>
+      <footer>
+        <button class="btn ghost" data-close="modal-confirm">取消</button>
+        <button class="btn danger" id="confirm-ok">确认</button>
+      </footer>
+    </div>
+  </div>
+
+  <div class="overlay" id="overlay"></div>
+  <aside class="drawer" id="drawer" aria-label="日志详情">
+    <header>
+      <h3>请求详情</h3>
+      <div class="spacer"></div>
+      <button class="btn ghost" id="copy-curl">复制 curl</button>
+      <button class="icon-btn" id="close-drawer" aria-label="关闭">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <div class="body" id="drawer-body"></div>
+  </aside>
+
+  <div class="toasts" id="toasts"></div>
+  <script>__SCRIPT__</script>
+</body>
+</html>

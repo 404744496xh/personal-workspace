@@ -1,16 +1,20 @@
 """页面入口：登录、注册与工作台外壳。
 
-前端 bundle 完全沿用 Halo 插件那份构建产物，这里只负责注入当前用户和静态资源。
+前端 bundle 由 Vite 构建并放在固定的 dist 目录，这里只负责注入当前用户和静态资源。
 """
 
+import secrets
+from dataclasses import dataclass
+from html import escape
 from pathlib import Path
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from app.api.deps import SESSION_COOKIE
-from app.api.errors import ApiError
-from app.services import auth as auth_service
+from app.core import server_settings
+from app.core.deps import LEGACY_COOKIE, SESSION_COOKIE
+from app.core.errors import ApiError
+from app.modules.auth import service as auth_service
 
 router = APIRouter()
 
@@ -19,8 +23,8 @@ SESSION_MAX_AGE = 30 * 24 * 3600
 
 
 def ui_dist_dir() -> Path:
-    # server/app/pages.py -> 仓库根/plugin/ui/build/dist
-    return Path(__file__).resolve().parents[2] / "plugin" / "ui" / "build" / "dist"
+    # server/app/pages.py -> 仓库根/web/build/dist
+    return Path(__file__).resolve().parents[2] / "web" / "build" / "dist"
 
 
 _AUTH_CSS = """
@@ -225,7 +229,14 @@ def _error_block(error: str) -> str:
     return f'<p class="error" role="alert">{_ERROR_ICON}{error}</p>'
 
 
-def _login_page(next_path: str, error: str = "", username: str = "") -> str:
+def _login_page(
+    next_path: str, error: str = "", username: str = "", registration_open: bool = True
+) -> str:
+    register_link = (
+        '<p class="switch">还没有账号？<a href="/register">注册一个</a></p>'
+        if registration_open
+        else ""
+    )
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -263,7 +274,7 @@ def _login_page(next_path: str, error: str = "", username: str = "") -> str:
       <input type="hidden" name="next" value="{next_path}" />
       <button class="submit" type="submit">登录{_ARROW_ICON}</button>
     </form>
-    <p class="switch">还没有账号？<a href="/register">注册一个</a></p>
+    {register_link}
     <footer><span class="dot"></span>数据保存在你自己的服务器</footer>
   </main>
   <script>{_PASSWORD_SCRIPT}</script>
@@ -271,7 +282,34 @@ def _login_page(next_path: str, error: str = "", username: str = "") -> str:
 </html>"""
 
 
-def _register_page(error: str = "", username: str = "", display_name: str = "") -> str:
+def _register_page(
+    error: str = "", username: str = "", display_name: str = "", closed: bool = False
+) -> str:
+    form = (
+        ""
+        if closed
+        else f"""    <form method="post" action="/register">
+      <label for="username">用户名</label>
+      <div class="field plain">
+        <input id="username" name="username" value="{username}" required minlength="3"
+               maxlength="32" pattern="[a-z0-9][a-z0-9_-]{{2,31}}" autocomplete="username"
+               placeholder="3-32 位小写字母、数字、_ 或 -" />
+      </div>
+      <label for="display_name">显示名称（可选）</label>
+      <div class="field plain">
+        <input id="display_name" name="display_name" value="{display_name}" maxlength="64"
+               autocomplete="nickname" placeholder="用于页面右上角显示" />
+      </div>
+      <label for="password">密码</label>
+      <div class="field">
+        <input id="password" type="password" name="password" required minlength="10"
+               autocomplete="new-password" placeholder="至少 10 位，含字母和数字" />
+        <button class="toggle" type="button" id="toggle" aria-label="显示密码">{_EYE_ICON}</button>
+      </div>
+      <button class="submit" type="submit">注册并进入{_ARROW_ICON}</button>
+    </form>"""
+    )
+    script = "" if closed else f"  <script>{_PASSWORD_SCRIPT}</script>"
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -294,35 +332,21 @@ def _register_page(error: str = "", username: str = "", display_name: str = "") 
     <h1>创建账号</h1>
     <p class="sub">注册后即可开始使用，数据只属于你自己。</p>
     {_error_block(error)}
-    <form method="post" action="/register">
-      <label for="username">用户名</label>
-      <div class="field plain">
-        <input id="username" name="username" value="{username}" required minlength="3"
-               maxlength="32" pattern="[a-z0-9][a-z0-9_-]{{2,31}}" autocomplete="username"
-               placeholder="3-32 位小写字母、数字、_ 或 -" />
-      </div>
-      <label for="display_name">显示名称（可选）</label>
-      <div class="field plain">
-        <input id="display_name" name="display_name" value="{display_name}" maxlength="64"
-               autocomplete="nickname" placeholder="用于页面右上角显示" />
-      </div>
-      <label for="password">密码</label>
-      <div class="field">
-        <input id="password" type="password" name="password" required minlength="10"
-               autocomplete="new-password" placeholder="至少 10 位，含字母和数字" />
-        <button class="toggle" type="button" id="toggle" aria-label="显示密码">{_EYE_ICON}</button>
-      </div>
-      <button class="submit" type="submit">注册并进入{_ARROW_ICON}</button>
-    </form>
+{form}
     <p class="switch">已有账号？<a href="/login">直接登录</a></p>
     <footer><span class="dot"></span>数据保存在你自己的服务器</footer>
   </main>
-  <script>{_PASSWORD_SCRIPT}</script>
+{script}
 </body>
 </html>"""
 
 
-def _workspace_page(username: str, display_name: str, shortcuts: dict[str, str]) -> str:
+def _workspace_page(
+    username: str,
+    display_name: str,
+    shortcuts: dict[str, str],
+    avatar: str = "",
+) -> str:
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -333,27 +357,43 @@ def _workspace_page(username: str, display_name: str, shortcuts: dict[str, str])
 </head>
 <body>
   <div id="workspace-app"
+       data-platform="standalone"
        data-username="{display_name or username}"
+       data-avatar="{escape(avatar, quote=True)}"
        data-collapse-shortcut="{shortcuts['collapse']}"
        data-quick-todo-shortcut="{shortcuts['quick_todo']}"
-       data-search-shortcut="{shortcuts['search']}"></div>
+       data-search-shortcut="{shortcuts['search']}"
+       data-prev-nav-shortcut="{escape(shortcuts['prev_nav'], quote=True)}"
+       data-next-nav-shortcut="{escape(shortcuts['next_nav'], quote=True)}"></div>
   <script type="module" src="{ASSET_PREFIX}/workspace.js"></script>
 </body>
 </html>"""
 
 
+@dataclass(frozen=True)
+class LegacyUser:
+    """旧单令牌通道没有用户行，页面按管理员处理，与 API 侧 identity 一致。"""
+
+    username: str
+    display_name: str
+    role: str = "admin"
+
+
 async def resolve_user(request: Request):
     """按 Cookie 解析当前登录用户；兼容旧的单令牌 Cookie。"""
-    raw = request.cookies.get(SESSION_COOKIE) or request.cookies.get("workspace_token")
+    raw = request.cookies.get(SESSION_COOKIE) or request.cookies.get(LEGACY_COOKIE)
     if not raw:
         return None
+    settings = request.app.state.settings
+    if settings.workspace_token and secrets.compare_digest(raw, settings.workspace_token):
+        return LegacyUser(settings.workspace_owner, settings.workspace_owner)
     async with request.app.state.db.sessionmaker() as session:
         return await auth_service.resolve_session(session, raw)
 
 
 async def _shortcuts(request: Request, owner: str) -> dict[str, str]:
     """快捷键存在用户设置里，页面渲染时注入到 dataset。"""
-    from app.services import settings as settings_service
+    from app.modules.settings import service as settings_service
 
     async with request.app.state.db.sessionmaker() as session:
         view = await settings_service.get_settings(session, owner)
@@ -361,6 +401,8 @@ async def _shortcuts(request: Request, owner: str) -> dict[str, str]:
         "collapse": view.collapse_shortcut,
         "quick_todo": view.quick_todo_shortcut,
         "search": view.search_shortcut,
+        "prev_nav": view.prev_nav_shortcut,
+        "next_nav": view.next_nav_shortcut,
     }
 
 
@@ -387,7 +429,14 @@ async def workspace(request: Request) -> HTMLResponse:
     if user is None:
         return RedirectResponse("/login?next=/workspace", status_code=302)
     shortcuts = await _shortcuts(request, user.username)
-    return HTMLResponse(_workspace_page(user.username, user.display_name, shortcuts))
+    return HTMLResponse(
+        _workspace_page(
+            user.username,
+            user.display_name,
+            shortcuts,
+            getattr(user, "avatar", "") or "",
+        )
+    )
 
 
 @router.get("/login", response_class=HTMLResponse, include_in_schema=False)
@@ -395,7 +444,14 @@ async def login_form(request: Request, next: str = "/workspace") -> HTMLResponse
     user = await resolve_user(request)
     if user is not None:
         return RedirectResponse("/workspace", status_code=302)
-    return HTMLResponse(_login_page(next))
+    return HTMLResponse(
+        _login_page(
+            next,
+            registration_open=server_settings.registration_enabled(
+                request.app.state.settings
+            ),
+        )
+    )
 
 
 @router.post("/login", include_in_schema=False)
@@ -417,7 +473,15 @@ async def login(
             )
     except ApiError as error:
         return HTMLResponse(
-            _login_page(target, error.message, username), status_code=error.status_code
+            _login_page(
+                target,
+                error.message,
+                username,
+                registration_open=server_settings.registration_enabled(
+                    request.app.state.settings
+                ),
+            ),
+            status_code=error.status_code,
         )
     response = RedirectResponse(target, status_code=303)
     _set_session_cookie(response, request, raw)
@@ -425,7 +489,11 @@ async def login(
 
 
 @router.get("/register", response_class=HTMLResponse, include_in_schema=False)
-async def register_form() -> HTMLResponse:
+async def register_form(request: Request) -> HTMLResponse:
+    if not server_settings.registration_enabled(request.app.state.settings):
+        return HTMLResponse(
+            _register_page("注册已关闭", closed=True), status_code=403
+        )
     return HTMLResponse(_register_page())
 
 
@@ -436,9 +504,10 @@ async def register(
     password: str = Form(""),
     display_name: str = Form(""),
 ):
-    if not request.app.state.settings.registration_enabled:
+    if not server_settings.registration_enabled(request.app.state.settings):
         return HTMLResponse(
-            _register_page("注册已关闭", username, display_name), status_code=403
+            _register_page("注册已关闭", username, display_name, closed=True),
+            status_code=403,
         )
     try:
         async with request.app.state.db.sessionmaker() as session:
