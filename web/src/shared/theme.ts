@@ -32,14 +32,32 @@ function effectiveScheme(): Scheme {
     ?? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
 }
 
+const SWITCHING_CLASS = 'ws-theme-switching'
+
+// 直接换 data-ws-theme 会让页面上大量带 transition-colors 的元素同时启动过渡，
+// 每帧反复重算样式并重绘整页，主题切换明显卡顿；切换瞬间先禁用过渡，再强制
+// 以新配色结清样式，之后恢复过渡。
+function switchTheme(root: HTMLElement, next: Scheme): void {
+  root.classList.add(SWITCHING_CLASS)
+  root.setAttribute('data-ws-theme', next)
+  void root.offsetHeight
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => root.classList.remove(SWITCHING_CLASS))
+  })
+}
+
 function apply(): void {
   const root = document.getElementById('workspace-app')
   if (!root) return
   const next = effectiveScheme()
   scheme.value = next
-  if (root.getAttribute('data-ws-theme') !== next) {
+  const current = root.getAttribute('data-ws-theme')
+  if (current === next) return
+  if (!current) {
     root.setAttribute('data-ws-theme', next)
+    return
   }
+  switchTheme(root, next)
 }
 
 export function toggleScheme(): void {

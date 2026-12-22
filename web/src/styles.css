@@ -31,6 +31,14 @@ body {
   color-scheme: dark;
 }
 
+/* 主题切换瞬间由 theme.ts 添加，禁用过渡避免大量元素同时重绘造成卡顿 */
+#workspace-app.ws-theme-switching,
+#workspace-app.ws-theme-switching *,
+#workspace-app.ws-theme-switching *::before,
+#workspace-app.ws-theme-switching *::after {
+  transition: none !important;
+}
+
 #workspace-app button,
 #workspace-app a,
 #workspace-app input,
