@@ -30,7 +30,7 @@ const SECTIONS: GuideSection[] = [
   {
     id: 'api',
     title: 'API 调试',
-    keywords: 'API 调试 请求 响应 环境变量 baseUrl 鉴权 认证 Bearer Basic API Key 自动获取 Token 刷新 登录 Swagger OpenAPI cURL FormData 文件 分组 历史 查找 下载 放大 分隔条 窄屏 快捷键 AI 助手 对话 请求体 响应 排查 文档 字段树 Markdown 示例 Enum'
+    keywords: 'API 调试 请求 响应 环境变量 baseUrl 鉴权 认证 Bearer Basic API Key 自动获取 Token 刷新 登录 Swagger OpenAPI cURL FormData 文件 分组 排序 最近使用 更新时间 历史 查找 下载 放大 分隔条 窄屏 快捷键 AI 助手 对话 请求体 响应 排查 文档 字段树 Markdown 示例 Enum'
   },
   {
     id: 'notes',
@@ -378,7 +378,7 @@ function jump(id: string): void {
       <div class="ws-guide-list">
         <div class="ws-guide-row">
           <span class="ws-guide-dot"></span>
-          <p><span class="ws-guide-strong">分组：</span>关联项目后可填写分组（最多 32 字）；侧栏默认按分组折叠展示，可点筛选栏右侧按钮在分类视图和列表视图间切换（选择会记住），搜索也会匹配分组名。</p>
+          <p><span class="ws-guide-strong">分组：</span>关联项目后可填写分组（最多 32 字）；侧栏默认按分组折叠展示，可点筛选栏右侧按钮在分类视图和列表视图间切换（选择会记住），也可用排序按钮切换「最近使用」（默认）或「更新时间（新→旧 / 旧→新）」（排序方式也会记住）；搜索也会匹配分组名。</p>
         </div>
         <div class="ws-guide-row">
           <span class="ws-guide-dot"></span>

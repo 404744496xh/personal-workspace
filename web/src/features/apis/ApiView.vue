@@ -164,9 +164,71 @@ function forgetUsed(name: string): void {
 function lastUsedAtOf(item: ApiRequestSummary): number {
   return recentUsed.value[item.name] ?? 0
 }
+function updatedAtMsOf(item: ApiRequestSummary): number {
+  const value = item.updatedAt ? Date.parse(item.updatedAt) : Number.NaN
+  return Number.isFinite(value) ? value : 0
+}
 function lastActivityAtOf(item: ApiRequestSummary): number {
-  const updatedAt = item.updatedAt ? Date.parse(item.updatedAt) : Number.NaN
-  return Math.max(lastUsedAtOf(item), Number.isFinite(updatedAt) ? updatedAt : 0)
+  return Math.max(lastUsedAtOf(item), updatedAtMsOf(item))
+}
+
+type ApiSortMode = 'recent' | 'updated-desc' | 'updated-asc'
+const SORT_MODE_KEY = 'workspace:api-sort-mode'
+function readSortMode(): ApiSortMode {
+  try {
+    const raw = localStorage.getItem(SORT_MODE_KEY)
+    return raw === 'updated-desc' || raw === 'updated-asc' ? raw : 'recent'
+  } catch {
+    return 'recent'
+  }
+}
+const sortMode = ref<ApiSortMode>(readSortMode())
+const sortModeLabel = computed(() => {
+  if (sortMode.value === 'updated-desc') return '更新时间（新→旧）'
+  if (sortMode.value === 'updated-asc') return '更新时间（旧→新）'
+  return '最近使用'
+})
+function chooseSortMode(value: ApiSortMode): void {
+  sortMode.value = value
+  try {
+    localStorage.setItem(SORT_MODE_KEY, value)
+  } catch {
+    // 隐私模式下只保留当前会话内的排序方式
+  }
+}
+function openSortMenu(event: MouseEvent): void {
+  const rect = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect()
+  const anchor = rect
+    ? new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        clientX: Math.max(8, rect.left),
+        clientY: rect.bottom + 4
+      })
+    : event
+  openContextMenu(anchor, [
+    {
+      label: '最近使用',
+      icon: 'clock',
+      hint: '默认',
+      checked: sortMode.value === 'recent',
+      onSelect: () => chooseSortMode('recent')
+    },
+    {
+      label: '更新时间',
+      icon: 'clock',
+      hint: '新→旧',
+      checked: sortMode.value === 'updated-desc',
+      onSelect: () => chooseSortMode('updated-desc')
+    },
+    {
+      label: '更新时间',
+      icon: 'clock',
+      hint: '旧→新',
+      checked: sortMode.value === 'updated-asc',
+      onSelect: () => chooseSortMode('updated-asc')
+    }
+  ])
 }
 
 type SyncMarkKind = 'updated' | 'created'
@@ -702,6 +764,11 @@ const filteredRequests = computed(() => {
       ].some((value) => value.toLowerCase().includes(needle))
     })
     .sort((left, right) => {
+      if (sortMode.value !== 'recent') {
+        const diff = updatedAtMsOf(right) - updatedAtMsOf(left)
+        if (diff) return sortMode.value === 'updated-desc' ? diff : -diff
+        return left.name.localeCompare(right.name)
+      }
       const markDiff = syncMarkRankOf(right) - syncMarkRankOf(left)
       if (markDiff) return markDiff
       const recentDiff = lastActivityAtOf(right) - lastActivityAtOf(left)
@@ -733,12 +800,19 @@ const requestGroups = computed<RequestGroup[]>(() => {
     items
   }))
   groups.sort((left, right) => {
-    const markDiff = Math.max(...right.items.map(syncMarkRankOf))
-      - Math.max(...left.items.map(syncMarkRankOf))
-    if (markDiff) return markDiff
-    const recentDiff = Math.max(...right.items.map(lastActivityAtOf), 0)
-      - Math.max(...left.items.map(lastActivityAtOf), 0)
-    if (recentDiff) return recentDiff
+    if (sortMode.value !== 'recent') {
+      const leftTime = updatedAtMsOf(left.items[0])
+      const rightTime = updatedAtMsOf(right.items[0])
+      const diff = rightTime - leftTime
+      if (diff) return sortMode.value === 'updated-desc' ? diff : -diff
+    } else {
+      const markDiff = Math.max(...right.items.map(syncMarkRankOf))
+        - Math.max(...left.items.map(syncMarkRankOf))
+      if (markDiff) return markDiff
+      const recentDiff = Math.max(...right.items.map(lastActivityAtOf), 0)
+        - Math.max(...left.items.map(lastActivityAtOf), 0)
+      if (recentDiff) return recentDiff
+    }
     if (left.key === UNGROUPED_KEY) return 1
     if (right.key === UNGROUPED_KEY) return -1
     return left.title.localeCompare(right.title, 'zh-CN')
@@ -1966,7 +2040,8 @@ async function onSwaggerImported(result: SwaggerImportResult, importedProject: s
   )
   collapsedGroups.value = collapsedGroups.value.filter((key) => !markedGroups.has(key))
   if (!dirty.value) {
-    const first = filteredRequests.value[0]
+    const first = filteredRequests.value.find((item) => syncMarkOf(item))
+      ?? filteredRequests.value[0]
     if (first) await loadDetail(first.name)
   }
   show(`Swagger 导入完成：新增 ${result.created}，更新 ${result.updated}，跳过 ${result.skipped}`)
@@ -2242,6 +2317,22 @@ onUnmounted(() => {
                 <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </div>
+            <button
+              v-if="sidebarTab === 'requests'"
+              type="button"
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors"
+              :class="sortMode === 'recent'
+                ? 'border-black/[0.08] bg-white text-[#52525b] hover:bg-black/[0.03] hover:text-[#18181b] dark:border-white/10 dark:bg-white/[0.06] dark:text-[#a1a1a1] dark:hover:bg-white/[0.1] dark:hover:text-[#ededed]'
+                : 'border-black/20 bg-black/[0.06] text-[#18181b] dark:border-white/20 dark:bg-white/[0.12] dark:text-[#ededed]'"
+              aria-haspopup="menu"
+              :aria-label="`排序方式：${sortModeLabel}`"
+              :title="`排序方式：${sortModeLabel}（点击切换）`"
+              @click="openSortMenu"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M5 3v10M2.5 5.5L5 3l2.5 2.5M11 13V3M8.5 10.5L11 13l2.5-2.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
             <button
               v-if="sidebarTab === 'requests'"
               type="button"
