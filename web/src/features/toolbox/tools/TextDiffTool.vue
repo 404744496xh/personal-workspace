@@ -4,7 +4,7 @@ import CodeArea from '../components/CodeArea.vue'
 import HistoryButtons from '../components/HistoryButtons.vue'
 import Button from '../../../shared/components/ui/Button.vue'
 import { diffLines } from '../lib/text'
-import type { TextDiffResult } from '../lib/text'
+import type { DiffSegment, TextDiffResult } from '../lib/text'
 import { useHistory } from '../lib/history'
 
 const DISPLAY_LIMIT = 1200
@@ -79,6 +79,17 @@ function signClass(type: string): string {
   if (type === 'removed') return 'text-[#dc2626] dark:text-[#f87171]'
   return 'text-transparent'
 }
+
+function segmentClass(type: string, segment: DiffSegment): string {
+  if (!segment.changed) return ''
+  if (type === 'added') {
+    return 'rounded-[3px] bg-[#16a34a]/20 text-[#14532d] dark:bg-[#4ade80]/25 dark:text-[#bbf7d0]'
+  }
+  if (type === 'removed') {
+    return 'rounded-[3px] bg-[#dc2626]/20 text-[#7f1d1d] dark:bg-[#f87171]/25 dark:text-[#fecaca]'
+  }
+  return ''
+}
 </script>
 
 <template>
@@ -134,7 +145,11 @@ function signClass(type: string): string {
           <span class="select-none text-right text-[11px] text-black/35 dark:text-white/35">{{ line.oldNo ?? '' }}</span>
           <span class="select-none text-right text-[11px] text-black/35 dark:text-white/35">{{ line.newNo ?? '' }}</span>
           <span class="select-none text-center font-semibold" :class="signClass(line.type)">{{ sign(line.type) }}</span>
-          <span class="whitespace-pre-wrap break-all">{{ line.text || ' ' }}</span>
+          <span class="whitespace-pre-wrap break-all"><template v-if="line.segments?.length"><span
+            v-for="(segment, segmentIndex) in line.segments"
+            :key="segmentIndex"
+            :class="segmentClass(line.type, segment)"
+          >{{ segment.text }}</span></template><template v-else>{{ line.text || ' ' }}</template></span>
         </div>
       </div>
       <p v-if="hiddenCount" class="text-[12px] text-[#52525b] dark:text-[#a1a1a1]">

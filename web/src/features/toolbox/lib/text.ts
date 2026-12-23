@@ -3,11 +3,18 @@ export const TEXT_DIFF_MAX_CHARS = 1024 * 1024
 
 export type DiffLineType = 'same' | 'added' | 'removed'
 
+export interface DiffSegment {
+  text: string
+  changed: boolean
+}
+
 export interface DiffLine {
   type: DiffLineType
   text: string
   oldNo?: number
   newNo?: number
+  /** 行内词/字级差异片段，仅在成对改写的行上存在 */
+  segments?: DiffSegment[]
 }
 
 export interface TextDiffResult {
@@ -91,6 +98,100 @@ function diffMiddle(
   return { lines, approximate: false }
 }
 
+const INLINE_MAX_CHARS = 4000
+const INLINE_MAX_TOKENS = 2000
+const INLINE_MAX_PRODUCT = 250_000
+
+function pushSegment(segments: DiffSegment[], text: string, changed: boolean): void {
+  if (!text) return
+  const last = segments[segments.length - 1]
+  if (last && last.changed === changed) last.text += text
+  else segments.push({ text, changed })
+}
+
+function tokenizeInline(text: string): string[] {
+  // 中文按字、连续字母数字按词、空白与标点按段，兼顾中英文行内比对
+  return text.match(/\p{Script=Han}|[\p{L}\p{N}_]+|\s+|[^\p{L}\p{N}_\s]/gu) ?? []
+}
+
+function diffInline(
+  oldText: string,
+  newText: string
+): { oldSegments: DiffSegment[]; newSegments: DiffSegment[] } | null {
+  if (oldText.length > INLINE_MAX_CHARS || newText.length > INLINE_MAX_CHARS) return null
+  const left = tokenizeInline(oldText)
+  const right = tokenizeInline(newText)
+  if (!left.length && !right.length) return null
+  if (left.length > INLINE_MAX_TOKENS || right.length > INLINE_MAX_TOKENS) return null
+  if (left.length * right.length > INLINE_MAX_PRODUCT) return null
+  const m = left.length
+  const n = right.length
+  const width = n + 1
+  const dp = new Uint16Array((m + 1) * width)
+  for (let i = m - 1; i >= 0; i -= 1) {
+    for (let j = n - 1; j >= 0; j -= 1) {
+      if (left[i] === right[j]) {
+        dp[i * width + j] = dp[(i + 1) * width + j + 1] + 1
+      } else {
+        const down = dp[(i + 1) * width + j]
+        const other = dp[i * width + j + 1]
+        dp[i * width + j] = down >= other ? down : other
+      }
+    }
+  }
+  const oldSegments: DiffSegment[] = []
+  const newSegments: DiffSegment[] = []
+  let i = 0
+  let j = 0
+  while (i < m && j < n) {
+    if (left[i] === right[j]) {
+      pushSegment(oldSegments, left[i], false)
+      pushSegment(newSegments, right[j], false)
+      i += 1
+      j += 1
+    } else if (dp[(i + 1) * width + j] >= dp[i * width + j + 1]) {
+      pushSegment(oldSegments, left[i], true)
+      i += 1
+    } else {
+      pushSegment(newSegments, right[j], true)
+      j += 1
+    }
+  }
+  while (i < m) {
+    pushSegment(oldSegments, left[i], true)
+    i += 1
+  }
+  while (j < n) {
+    pushSegment(newSegments, right[j], true)
+    j += 1
+  }
+  return { oldSegments, newSegments }
+}
+
+function annotateInline(lines: DiffLine[]): void {
+  let start = 0
+  while (start < lines.length) {
+    if (lines[start].type === 'same') {
+      start += 1
+      continue
+    }
+    let end = start
+    while (end < lines.length && lines[end].type !== 'same') end += 1
+    const removed = lines.slice(start, end).filter((line) => line.type === 'removed')
+    const added = lines.slice(start, end).filter((line) => line.type === 'added')
+    // 删增行数一致时按顺序配对做行内比对；数量不一致宁可整行高亮也不要做错位配对
+    if (removed.length === added.length) {
+      for (let index = 0; index < removed.length; index += 1) {
+        const inline = diffInline(removed[index].text, added[index].text)
+        if (!inline) continue
+        removed[index].segments = inline.oldSegments
+        added[index].segments = inline.newSegments
+      }
+    }
+    start = end
+  }
+}
+
 export function diffLines(leftText: string, rightText: string): TextDiffResult {
   if (leftText.length > TEXT_DIFF_MAX_CHARS || rightText.length > TEXT_DIFF_MAX_CHARS) {
     throw new Error('单侧文本超过 1 MB 上限')
@@ -126,6 +227,7 @@ export function diffLines(leftText: string, rightText: string): TextDiffResult {
     const rightIndex = right.length - suffix + index
     lines.push({ type: 'same', text: left[leftIndex], oldNo: leftIndex + 1, newNo: rightIndex + 1 })
   }
+  annotateInline(lines)
   let additions = 0
   let deletions = 0
   for (const line of lines) {
