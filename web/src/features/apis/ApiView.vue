@@ -2316,9 +2316,28 @@ onUnmounted(() => {
         </div>
 
         <div class="mt-2.5 flex flex-col gap-2">
-          <Input v-model="keyword" placeholder="搜索名称、URL、分组或项目" aria-label="搜索 API 请求" />
-          <div class="flex flex-wrap items-center gap-1.5">
-            <div class="min-w-[104px] flex-1">
+          <div class="relative">
+            <Input
+              v-model="keyword"
+              :class="sidebarTab === 'requests' ? 'pr-[92px]' : ''"
+              placeholder="搜索名称、URL、分组或项目"
+              aria-label="搜索 API 请求"
+            />
+            <Select
+              v-if="sidebarTab === 'requests'"
+              v-model="methodFilter"
+              :class="methodFilter
+                ? 'absolute right-1 top-1/2 z-10 h-7 w-[84px] -translate-y-1/2 rounded-md border-0 bg-black/[0.08] pl-2 pr-7 text-[11px] font-medium text-[#18181b] ring-0 focus-within:ring-0 dark:bg-white/[0.14] dark:text-[#ededed]'
+                : 'absolute right-1 top-1/2 z-10 h-7 w-[84px] -translate-y-1/2 rounded-md border-0 bg-black/[0.04] pl-2 pr-7 text-[11px] text-[#52525b] ring-0 focus-within:ring-0 dark:bg-white/[0.08] dark:text-[#a1a1a1]'"
+              aria-label="按请求方法筛选"
+              title="按请求方法筛选"
+            >
+              <option value="">全部方法</option>
+              <option v-for="item in API_METHODS" :key="item" :value="item">{{ item }}</option>
+            </Select>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <div class="min-w-0" :style="{ flex: '1.2 1 0%' }">
               <Select
                 v-model="projectFilter"
                 class="w-full pl-2.5 pr-7 text-[12px]"
@@ -2329,20 +2348,8 @@ onUnmounted(() => {
                 <option v-for="item in projects" :key="item.name" :value="item.name">{{ item.title }}</option>
               </Select>
             </div>
-            <Select
-              v-if="sidebarTab === 'requests'"
-              v-model="methodFilter"
-              class="w-[96px] shrink-0 pl-2.5 pr-7 text-[12px]"
-              aria-label="按请求方法筛选"
-            >
-              <option value="">全部方法</option>
-              <option v-for="item in API_METHODS" :key="item" :value="item">{{ item }}</option>
-            </Select>
-            <div
-              v-if="sidebarTab === 'requests'"
-              class="ml-auto flex shrink-0 items-center gap-1.5"
-            >
             <button
+              v-if="sidebarTab === 'requests'"
               type="button"
               class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors"
               :class="sortMode === 'recent'
@@ -2358,6 +2365,7 @@ onUnmounted(() => {
               </svg>
             </button>
             <button
+              v-if="sidebarTab === 'requests'"
               type="button"
               class="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-black/[0.08] bg-white px-2.5 text-[12px] font-medium text-[#52525b] transition-colors hover:bg-black/[0.03] hover:text-[#18181b] dark:border-white/10 dark:bg-white/[0.06] dark:text-[#a1a1a1] dark:hover:bg-white/[0.1] dark:hover:text-[#ededed]"
               :aria-label="viewMode === 'flat' ? '切换为分类视图' : '切换为列表视图'"
@@ -2376,7 +2384,6 @@ onUnmounted(() => {
               </svg>
               <span>{{ viewMode === 'flat' ? '分类' : '列表' }}</span>
             </button>
-            </div>
             <div
               v-if="sidebarTab === 'history'"
               ref="statusBoxRef"
