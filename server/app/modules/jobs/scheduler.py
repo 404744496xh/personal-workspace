@@ -24,6 +24,7 @@ from app.modules.notes.models import Note
 from app.modules.notes.service import save_report_note
 from app.modules.reports import service as report
 from app.modules.settings import service as settings
+from app.modules.todos import service as todos
 
 logger = logging.getLogger(__name__)
 
@@ -251,6 +252,8 @@ async def _generate_and_save(
             return
         result = await report.generate(session, owner, view, start.isoformat(), end.isoformat())
         await save_report_note(session, owner, result.title, result.content, result.todo)
+        if result.todo:
+            await todos.complete_todo(session, owner, result.todo)
 
 
 async def run_report_job(database: Database, job) -> None:

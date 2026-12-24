@@ -229,6 +229,8 @@ export interface SwaggerImportResult {
   created: number
   updated: number
   skipped: number
+  removed?: number
+  removedNames?: string[]
   createdNames?: string[]
   updatedNames?: string[]
 }

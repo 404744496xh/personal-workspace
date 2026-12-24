@@ -6,6 +6,7 @@ import Modal from '../../shared/components/ui/Modal.vue'
 import Button from '../../shared/components/ui/Button.vue'
 import Select from '../../shared/components/ui/Select.vue'
 import ModuleCombobox from '../../shared/components/ModuleCombobox.vue'
+import Checkbox from '../../shared/components/ui/Checkbox.vue'
 
 const props = defineProps<{
   project: string
@@ -121,9 +122,8 @@ function apply(): void {
             :key="todo.name"
             class="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-[13px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
           >
-            <input
-              type="checkbox"
-              class="ws-check h-4 w-4 shrink-0 accent-[#18181b]"
+            <Checkbox
+              class="ws-check h-4 w-4 shrink-0"
               :checked="selectedTodos.has(todo.name)"
               @change="toggleTodo(todo.name)"
             />

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ApiDocParam, ApiKeyValue } from './types'
+import Select from '../../shared/components/ui/Select.vue'
 
 const props = withDefaults(defineProps<{
   modelValue: ApiKeyValue[]
@@ -38,12 +39,19 @@ function enumOptions(row: ApiKeyValue): string[] {
   return options
 }
 
-function onValue(index: number, event: Event): void {
-  const value = (event.target as HTMLInputElement | HTMLSelectElement).value
+function setValue(index: number, value: string): void {
   const next = props.modelValue.map((item, current) => (
     current === index ? { ...item, value, enabled: true, location: 'path' as const } : { ...item }
   ))
   emit('update:modelValue', next)
+}
+
+function onValue(index: number, event: Event): void {
+  setValue(index, (event.target as HTMLInputElement).value)
+}
+
+function onValueSelect(index: number, value: string | number): void {
+  setValue(index, String(value))
 }
 </script>
 
@@ -73,17 +81,17 @@ function onValue(index: number, event: Event): void {
             >*</span>
             <span class="truncate font-mono text-[12px] text-[#18181b] dark:text-[#ededed]" :title="row.key">{{ row.key }}</span>
           </span>
-          <select
+          <Select
             v-if="enumOptions(row).length"
-            class="ws-kv-select h-8 min-w-0 cursor-pointer appearance-none border-0 bg-transparent px-1.5 pr-5 text-[12px] text-[#18181b] outline-none dark:text-[#ededed]"
-            :class="isInvalid(row) ? 'rounded-md bg-[#dc2626]/[0.06] ring-1 ring-inset ring-[#dc2626]/35' : ''"
-            :value="row.value"
+            class="ws-kv-select h-8 w-full min-w-0 rounded-md border-0 bg-transparent pl-1.5 pr-7 text-[12px] dark:bg-transparent"
+            :class="isInvalid(row) ? 'bg-[#dc2626]/[0.06] ring-1 ring-inset ring-[#dc2626]/35' : ''"
+            :model-value="row.value"
             :aria-label="`路径参数值 ${row.key}`"
-            @change="onValue(index, $event)"
+            @update:model-value="onValueSelect(index, $event)"
           >
             <option value="">请选择</option>
             <option v-for="option in enumOptions(row)" :key="option" :value="option">{{ option }}</option>
-          </select>
+          </Select>
           <input
             v-else
             :value="row.value"

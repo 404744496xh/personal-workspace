@@ -143,7 +143,7 @@ const fieldClass = 'h-9 w-full rounded-lg border border-black/[0.08] bg-white px
         <input
           type="color"
           :value="hex"
-          class="h-9 w-12 cursor-pointer rounded-lg border border-black/[0.08] bg-white p-0.5 dark:border-white/10 dark:bg-white/[0.06]"
+          class="ws-color-input h-9 w-12 cursor-pointer rounded-lg border border-black/[0.08] bg-white p-0.5 dark:border-white/10 dark:bg-white/[0.06]"
           aria-label="选择颜色"
           @input="onPickerInput"
         >

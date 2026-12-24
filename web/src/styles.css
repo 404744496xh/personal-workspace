@@ -903,6 +903,48 @@ body.ws-todo-dragging .ws-todo-drag-source {
   color-scheme: dark;
 }
 
+/* 日期 / 时间输入：系统弹层跟随主题，原生图标隐藏并让出右侧统一图标区域 */
+#workspace-app .ws-picker-input {
+  color-scheme: light;
+}
+
+#workspace-app[data-ws-theme="dark"] .ws-picker-input {
+  color-scheme: dark;
+}
+
+#workspace-app .ws-picker-input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 34px;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* 取色器：抹平系统控件的默认灰边，色块跟随圆角 */
+#workspace-app .ws-color-input {
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+#workspace-app .ws-color-input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+#workspace-app .ws-color-input::-webkit-color-swatch {
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 6px;
+}
+
+#workspace-app[data-ws-theme="dark"] .ws-color-input::-webkit-color-swatch {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
 /* 行内快速创建待办：幽灵输入行，悬停/聚焦时点亮，回车即建 */
 #workspace-app .ws-quick-add {
   margin: 2px 4px 0;

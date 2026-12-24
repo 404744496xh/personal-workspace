@@ -6,6 +6,7 @@ import { projectStatusMeta } from '../projects/projectStatus'
 import { recurrenceLabel } from './recurrence'
 import { formatDateTime, priorityClass, priorityLabel, todayString } from '../../shared/utils'
 import Button from '../../shared/components/ui/Button.vue'
+import Checkbox from '../../shared/components/ui/Checkbox.vue'
 
 const props = defineProps<{
   todo: Todo
@@ -61,9 +62,8 @@ function isDueToday(): boolean {
       v-if="selecting"
       class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"
     >
-      <input
-        class="ws-select h-5 w-5 accent-[#18181b]"
-        type="checkbox"
+      <Checkbox
+        class="ws-select h-5 w-5"
         :checked="selected"
         :disabled="bulkBusy"
         :aria-label="`选择 ${todo.title}`"
@@ -74,9 +74,8 @@ function isDueToday(): boolean {
       v-else
       class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"
     >
-      <input
-        class="ws-check h-5 w-5 accent-[#18181b]"
-        type="checkbox"
+      <Checkbox
+        class="ws-check h-5 w-5"
         :checked="todo.completed"
         :disabled="busy || bulkBusy"
         :aria-label="`标记 ${todo.title} 完成`"

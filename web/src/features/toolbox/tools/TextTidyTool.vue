@@ -8,6 +8,7 @@ import Select from '../../../shared/components/ui/Select.vue'
 import { textStats, tidyText } from '../lib/text'
 import type { TextStats, TidyOptions } from '../lib/text'
 import { useHistory } from '../lib/history'
+import Checkbox from '../../../shared/components/ui/Checkbox.vue'
 
 const input = ref('')
 const trimLines = ref(false)
@@ -56,13 +57,13 @@ function clearInput(): void {
   <div class="flex flex-col gap-4">
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
       <label class="inline-flex items-center gap-1.5 text-[12.5px]">
-        <input v-model="trimLines" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]">去除行首尾空白
+        <Checkbox v-model="trimLines" class="h-3.5 w-3.5" />去除行首尾空白
       </label>
       <label class="inline-flex items-center gap-1.5 text-[12.5px]">
-        <input v-model="removeEmptyLines" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]">删除空行
+        <Checkbox v-model="removeEmptyLines" class="h-3.5 w-3.5" />删除空行
       </label>
       <label class="inline-flex items-center gap-1.5 text-[12.5px]">
-        <input v-model="dedupe" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]">去重（保留首次出现）
+        <Checkbox v-model="dedupe" class="h-3.5 w-3.5" />去重（保留首次出现）
       </label>
       <Select v-model="sort" class="w-[140px]" aria-label="排序方式">
         <option value="none">不排序</option>
@@ -70,7 +71,7 @@ function clearInput(): void {
         <option value="desc">降序排序</option>
       </Select>
       <label class="inline-flex items-center gap-1.5 text-[12.5px]">
-        <input v-model="reverse" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]">反转行顺序
+        <Checkbox v-model="reverse" class="h-3.5 w-3.5" />反转行顺序
       </label>
     </div>
 

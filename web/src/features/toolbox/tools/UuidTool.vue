@@ -4,6 +4,7 @@ import ResultPane from '../components/ResultPane.vue'
 import Button from '../../../shared/components/ui/Button.vue'
 import Input from '../../../shared/components/ui/Input.vue'
 import { generateUuids } from '../lib/random'
+import Checkbox from '../../../shared/components/ui/Checkbox.vue'
 
 const count = ref('5')
 const uppercase = ref(false)
@@ -28,7 +29,7 @@ const output = computed(() => uuids.value.join('\n'))
         <Input v-model="count" type="number" min="1" max="200" aria-label="生成数量" />
       </label>
       <label class="inline-flex h-9 items-center gap-2 rounded-lg border border-black/[0.08] px-3 dark:border-white/10">
-        <input v-model="uppercase" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]">
+        <Checkbox v-model="uppercase" class="h-3.5 w-3.5" />
         <span class="text-[13px]">大写</span>
       </label>
       <Button variant="primary" @click="regenerate">重新生成</Button>

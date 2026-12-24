@@ -22,6 +22,7 @@ import TodoForm from './TodoForm.vue'
 import QuickAddTodo from './QuickAddTodo.vue'
 import TodoRow from './TodoRow.vue'
 import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
+import DateInput from '../../shared/components/ui/DateInput.vue'
 import ModuleEditor from '../../shared/components/ModuleEditor.vue'
 import TodoImportDialog from './TodoImportDialog.vue'
 import ToolsToggle from '../../shared/components/ToolsToggle.vue'
@@ -35,6 +36,7 @@ import Button from '../../shared/components/ui/Button.vue'
 import Input from '../../shared/components/ui/Input.vue'
 import Select from '../../shared/components/ui/Select.vue'
 import SearchSelect from '../../shared/components/ui/SearchSelect.vue'
+import Checkbox from '../../shared/components/ui/Checkbox.vue'
 import {
   PAGE_SIZE,
   PRIORITY_OPTIONS,
@@ -2753,9 +2755,9 @@ onUnmounted(() => {
             >清除</button>
           </div>
           <div class="flex items-center gap-1.5">
-            <input v-model="createdFrom" type="date" class="ws-date min-w-0 flex-1" aria-label="创建时间起" />
+            <DateInput v-model="createdFrom" class="min-w-0 flex-1" aria-label="创建时间起" />
             <span class="shrink-0 text-[10px] opacity-60">至</span>
-            <input v-model="createdTo" type="date" class="ws-date min-w-0 flex-1" aria-label="创建时间止" />
+            <DateInput v-model="createdTo" class="min-w-0 flex-1" aria-label="创建时间止" />
           </div>
         </div>
         <div class="ws-date-field min-w-0" data-date-field="finished">
@@ -2770,9 +2772,9 @@ onUnmounted(() => {
             >清除</button>
           </div>
           <div class="flex items-center gap-1.5">
-            <input v-model="finishedFromModel" type="date" class="ws-date min-w-0 flex-1" aria-label="完成或不用处理时间起" />
+            <DateInput v-model="finishedFromModel" class="min-w-0 flex-1" aria-label="完成或不用处理时间起" />
             <span class="shrink-0 text-[10px] opacity-60">至</span>
-            <input v-model="finishedToModel" type="date" class="ws-date min-w-0 flex-1" aria-label="完成或不用处理时间止" />
+            <DateInput v-model="finishedToModel" class="min-w-0 flex-1" aria-label="完成或不用处理时间止" />
           </div>
         </div>
         <div class="ws-date-field min-w-0" data-date-field="due">
@@ -2787,9 +2789,9 @@ onUnmounted(() => {
             >清除</button>
           </div>
           <div class="flex items-center gap-1.5">
-            <input v-model="dueFrom" type="date" class="ws-date min-w-0 flex-1" aria-label="截止时间起" />
+            <DateInput v-model="dueFrom" class="min-w-0 flex-1" aria-label="截止时间起" />
             <span class="shrink-0 text-[10px] opacity-60">至</span>
-            <input v-model="dueTo" type="date" class="ws-date min-w-0 flex-1" aria-label="截止时间止" />
+            <DateInput v-model="dueTo" class="min-w-0 flex-1" aria-label="截止时间止" />
           </div>
         </div>
       </div>
@@ -2811,12 +2813,11 @@ onUnmounted(() => {
       class="ws-select-bar relative z-20 mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-black/[0.08] bg-white px-4 py-2 dark:border-white/[0.08] dark:bg-[#111111]"
     >
       <label class="flex min-h-11 cursor-pointer items-center gap-2 text-[13px] font-medium text-[#18181b] dark:text-[#ededed]">
-        <input
-          type="checkbox"
-          class="ws-select-all h-5 w-5 accent-[#18181b]"
+        <Checkbox
+          class="ws-select-all h-5 w-5"
           :checked="allSelected"
           :disabled="bulkBusy"
-          :indeterminate.prop="selectedTodos.length > 0 && !allSelected"
+          :indeterminate="selectedTodos.length > 0 && !allSelected"
           aria-label="全选当前列表"
           @change="toggleSelectAll"
         />
@@ -3117,12 +3118,11 @@ onUnmounted(() => {
             v-if="selecting && group.count"
             class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"
           >
-            <input
-              type="checkbox"
-              class="ws-select h-5 w-5 accent-[#18181b]"
+            <Checkbox
+              class="ws-select h-5 w-5"
               :checked="groupAllSelected(todoNamesOfGroup(group), selected)"
               :disabled="bulkBusy"
-              :indeterminate.prop="groupPartiallySelected(todoNamesOfGroup(group), selected)"
+              :indeterminate="groupPartiallySelected(todoNamesOfGroup(group), selected)"
               :aria-label="`全选 ${group.title} 的待办`"
               @change="toggleSelectGroup(todoNamesOfGroup(group))"
             />
@@ -3350,12 +3350,11 @@ onUnmounted(() => {
                   v-if="selecting && moduleGroup.todos.length"
                   class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"
                 >
-                  <input
-                    type="checkbox"
-                    class="ws-select h-5 w-5 accent-[#18181b]"
+                  <Checkbox
+                    class="ws-select h-5 w-5"
                     :checked="groupAllSelected(todoNamesOfGroup(moduleGroup), selected)"
                     :disabled="bulkBusy"
-                    :indeterminate.prop="groupPartiallySelected(todoNamesOfGroup(moduleGroup), selected)"
+                    :indeterminate="groupPartiallySelected(todoNamesOfGroup(moduleGroup), selected)"
                     :aria-label="`全选 ${moduleGroup.label} 的待办`"
                     @change="toggleSelectGroup(todoNamesOfGroup(moduleGroup))"
                   />

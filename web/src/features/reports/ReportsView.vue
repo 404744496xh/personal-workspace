@@ -18,6 +18,7 @@ import { loadVditor } from '../../shared/vditor'
 import { DEFAULT_NOTE_TEMPLATES } from '../notes/noteTemplates'
 import Button from '../../shared/components/ui/Button.vue'
 import Input from '../../shared/components/ui/Input.vue'
+import DateInput from '../../shared/components/ui/DateInput.vue'
 import NoteEditor from '../notes/NoteEditor.vue'
 import NoteTemplatesDialog from '../notes/NoteTemplatesDialog.vue'
 import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
@@ -465,9 +466,9 @@ onUnmounted(() => {
           @click="setThisYear"
         >今年</button>
       </div>
-      <input v-model="rangeStart" type="date" class="ws-time-input" aria-label="开始日期">
+      <DateInput v-model="rangeStart" class="w-[140px]" aria-label="开始日期" />
       <span class="text-[12px] text-[#a1a1aa]">至</span>
-      <input v-model="rangeEnd" type="date" class="ws-time-input" aria-label="结束日期">
+      <DateInput v-model="rangeEnd" class="w-[140px]" aria-label="结束日期" />
       <button
         v-if="rangeStart || rangeEnd"
         type="button"

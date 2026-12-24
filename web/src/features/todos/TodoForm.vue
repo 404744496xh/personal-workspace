@@ -13,6 +13,8 @@ import Input from '../../shared/components/ui/Input.vue'
 import Select from '../../shared/components/ui/Select.vue'
 import Textarea from '../../shared/components/ui/Textarea.vue'
 import ModuleCombobox from '../../shared/components/ModuleCombobox.vue'
+import Checkbox from '../../shared/components/ui/Checkbox.vue'
+import DateInput from '../../shared/components/ui/DateInput.vue'
 
 const props = defineProps<{
   todo: Todo | null
@@ -208,10 +210,10 @@ onUnmounted(() => {
           </label>
           <label class="ws-field flex min-w-0 flex-col gap-1.5">
             <span class="text-[12px] font-medium text-[#52525b] dark:text-[#a1a1a1]">截止日期</span>
-            <input
+            <DateInput
               v-model="dueDate"
-              class="h-9 w-full rounded-lg border border-black/[0.08] bg-white px-3 text-[14px] text-[#18181b] outline-none transition-[border-color,box-shadow,background-color] duration-200 ease-[var(--ws-ease)] focus:border-black/20 focus:ring-[3px] focus:ring-black/15 dark:border-white/10 dark:bg-white/[0.06] dark:text-[#ededed] dark:[color-scheme:dark]"
-              type="date"
+              class="w-full text-[14px]"
+              aria-label="截止日期"
             />
           </label>
         </div>
@@ -264,7 +266,7 @@ onUnmounted(() => {
         <label
           class="ws-check-row flex min-h-11 items-center gap-3 text-[13px] text-[#52525b] dark:text-[#a1a1a1]"
         >
-          <input v-model="completed" type="checkbox" class="ws-check h-5 w-5 accent-[#18181b]" />
+          <Checkbox v-model="completed" class="ws-check h-5 w-5" />
           <span>已完成</span>
           <span v-if="todo?.completedAt" class="ml-auto text-[12px] tabular-nums">
             完成于 {{ formatDateTime(todo.completedAt) }}

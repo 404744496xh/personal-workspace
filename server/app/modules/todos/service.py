@@ -246,6 +246,26 @@ async def update_todo(
     return todo
 
 
+async def complete_todo(session: AsyncSession, owner: str, name: str) -> Todo | None:
+    """把指定待办标记为完成；不存在、已完成或已忽略时保持原样。"""
+    if not name:
+        return None
+    todo = await session.scalar(
+        select(Todo).where(Todo.owner == owner, Todo.name == name)
+    )
+    if todo is None or todo.completed or todo.dismissed:
+        return None
+    todo.completed = True
+    todo.completed_at = utcnow()
+    await session.commit()
+    await session.refresh(todo)
+    if is_recurring(todo):
+        await _create_next_occurrence(session, todo)
+    await session.refresh(todo)
+    await _log_change(session, todo)
+    return todo
+
+
 async def delete_todo(session: AsyncSession, owner: str, name: str) -> None:
     todo = await get_todo(session, owner, name)
     await session.delete(todo)

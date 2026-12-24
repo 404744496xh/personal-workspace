@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { ApiDocParam, ApiKeyValue } from './types'
+import Select from '../../shared/components/ui/Select.vue'
+import Checkbox from '../../shared/components/ui/Checkbox.vue'
 
 const props = withDefaults(defineProps<{
   modelValue: ApiKeyValue[]
@@ -89,14 +91,21 @@ function enumOptions(row: ApiKeyValue): string[] {
   return options
 }
 
-function onField(index: number, field: 'key' | 'value', event: Event): void {
-  const value = (event.target as HTMLInputElement | HTMLSelectElement).value
+function setField(index: number, field: 'key' | 'value', value: string): void {
   const next = rows.value.map((item) => ({ ...item }))
   while (next.length <= index) {
     next.push({ key: '', value: '', enabled: true })
   }
   next[index][field] = value
   emitRows(next)
+}
+
+function onField(index: number, field: 'key' | 'value', event: Event): void {
+  setField(index, field, (event.target as HTMLInputElement).value)
+}
+
+function onFieldSelect(index: number, value: string | number): void {
+  setField(index, 'value', String(value))
 }
 
 function onToggle(index: number, event: Event): void {
@@ -141,9 +150,8 @@ function onRemove(index: number): void {
             isInvalid(row) ? 'bg-[#dc2626]/[0.05]' : ''
           ]"
         >
-          <input
-            type="checkbox"
-            class="ws-kv-check h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]"
+          <Checkbox
+            class="ws-kv-check h-3.5 w-3.5"
             :checked="row.enabled"
             :disabled="isBlank(row)"
             :aria-label="`启用${labels.key}`"
@@ -167,17 +175,17 @@ function onRemove(index: number): void {
               @input="onField(index, 'key', $event)"
             />
           </span>
-          <select
+          <Select
             v-if="enumOptions(row).length"
-            class="ws-kv-select h-8 min-w-0 cursor-pointer appearance-none border-0 bg-transparent px-1.5 pr-5 text-[12px] text-[#18181b] outline-none dark:text-[#ededed]"
-            :class="isInvalid(row) ? 'rounded-md bg-[#dc2626]/[0.06] ring-1 ring-inset ring-[#dc2626]/35' : ''"
-            :value="row.value"
+            class="ws-kv-select h-8 w-full min-w-0 rounded-md border-0 bg-transparent pl-1.5 pr-7 text-[12px] dark:bg-transparent"
+            :class="isInvalid(row) ? 'bg-[#dc2626]/[0.06] ring-1 ring-inset ring-[#dc2626]/35' : ''"
+            :model-value="row.value"
             :aria-label="`${labels.value} ${index + 1}`"
-            @change="onField(index, 'value', $event)"
+            @update:model-value="onFieldSelect(index, $event)"
           >
             <option value="">不传</option>
             <option v-for="option in enumOptions(row)" :key="option" :value="option">{{ option }}</option>
-          </select>
+          </Select>
           <input
             v-else
             :value="row.value"

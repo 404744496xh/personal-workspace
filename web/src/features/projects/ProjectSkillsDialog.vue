@@ -9,6 +9,7 @@ import Button from '../../shared/components/ui/Button.vue'
 import Input from '../../shared/components/ui/Input.vue'
 import { useToast } from '../../shared/lib/toast'
 import Toast from '../../shared/components/Toast.vue'
+import Checkbox from '../../shared/components/ui/Checkbox.vue'
 
 const props = defineProps<{
   project: Project
@@ -127,9 +128,8 @@ function fileSize(size: number): string {
           :key="skill.name"
           class="flex cursor-pointer items-start gap-3 border-b border-black/[0.05] px-4 py-3 transition-colors last:border-b-0 hover:bg-black/[0.03] dark:border-white/[0.06] dark:hover:bg-white/[0.04]"
         >
-          <input
-            type="checkbox"
-            class="mt-1 h-4 w-4 shrink-0 accent-[#18181b]"
+          <Checkbox
+            class="mt-1 h-4 w-4 shrink-0"
             :checked="linked.has(skill.name)"
             @change="toggle(skill.name)"
           />

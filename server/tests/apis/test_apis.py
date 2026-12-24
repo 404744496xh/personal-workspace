@@ -759,15 +759,19 @@ async def test_swagger_import_and_sync(client):
     assert imported.status_code == 200
     imported_payload = imported.json()
     assert {
-        key: value for key, value in imported_payload.items() if key not in ("createdNames", "updatedNames")
+        key: value
+        for key, value in imported_payload.items()
+        if key not in ("createdNames", "updatedNames", "removedNames")
     } == {
         "sourceUrl": None,
         "total": 2,
         "created": 2,
         "updated": 0,
         "skipped": 0,
+        "removed": 0,
     }
     assert imported_payload["updatedNames"] == []
+    assert imported_payload["removedNames"] == []
     assert len(imported_payload["createdNames"]) == 2
 
     listed = (
@@ -942,6 +946,52 @@ async def test_swagger_import_and_sync(client):
     assert unchanged.json()["created"] == 0
     assert unchanged.json()["updatedNames"] == []
     assert unchanged.json()["createdNames"] == []
+    assert unchanged.json()["removed"] == 0
+
+    # 手动创建的请求不受 Swagger 同步清理影响
+    manual = await client.post(
+        f"{PREFIX}/apis",
+        json=api_payload(project=project_name, title="手动创建的请求", url="https://example.com/manual"),
+    )
+    assert manual.status_code == 200
+    manual_name = manual.json()["name"]
+
+    # 文档中已删除的接口：sync=false 不删除，sync=true 删除
+    reduced_doc = json.loads(json.dumps(updated_doc))
+    reduced_doc["paths"].pop("/users")
+    no_delete = await client.post(
+        f"{PREFIX}/apis/swagger/import",
+        json={
+            "project": project_name,
+            "content": json.dumps(reduced_doc, ensure_ascii=False),
+            "sync": False,
+        },
+    )
+    assert no_delete.status_code == 200
+    assert no_delete.json()["removed"] == 0
+    assert no_delete.json()["removedNames"] == []
+    still_listed = (
+        await client.get(f"{PREFIX}/apis", params={"project": project_name})
+    ).json()
+    assert {item["name"] for item in still_listed} == {get_item["name"], post_item["name"], manual_name}
+
+    removed = await client.post(
+        f"{PREFIX}/apis/swagger/import",
+        json={
+            "project": project_name,
+            "content": json.dumps(reduced_doc, ensure_ascii=False),
+            "sync": True,
+        },
+    )
+    assert removed.status_code == 200
+    assert removed.json()["removed"] == 1
+    assert removed.json()["removedNames"] == [post_item["name"]]
+    assert removed.json()["created"] == 0
+    assert removed.json()["skipped"] == 1
+    after_remove = (
+        await client.get(f"{PREFIX}/apis", params={"project": project_name})
+    ).json()
+    assert {item["name"] for item in after_remove} == {get_item["name"], manual_name}
 
 
 async def test_swagger_import_validation_and_swagger2(client, echo_server):
@@ -1011,8 +1061,9 @@ async def test_swagger_import_validation_and_swagger2(client, echo_server):
     )
     assert imported.status_code == 200
     assert imported.json()["created"] == 1
+    assert imported.json()["removed"] == 1
     listed = (await client.get(f"{PREFIX}/apis", params={"project": project_name})).json()
-    assert len(listed) == 2
+    assert len(listed) == 1
     swagger2 = next(item for item in listed if item["title"] == "Ping")
     detail = (await client.get(f"{PREFIX}/apis/{swagger2['name']}")).json()
     assert detail["url"] == "/api/ping"

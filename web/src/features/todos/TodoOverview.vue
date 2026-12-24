@@ -16,6 +16,8 @@ import { useContextMenu } from '../../shared/contextMenu'
 import ContextMenu from '../../shared/components/ContextMenu.vue'
 import Button from '../../shared/components/ui/Button.vue'
 import Modal from '../../shared/components/ui/Modal.vue'
+import Select from '../../shared/components/ui/Select.vue'
+import DateInput from '../../shared/components/ui/DateInput.vue'
 import Toast from '../../shared/components/Toast.vue'
 
 const props = defineProps<{
@@ -820,17 +822,17 @@ function openTodoDetail(todo: Todo): void {
                 <path d="M6.5 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </Button>
-            <select
+            <Select
               v-if="aiModels.length > 1"
               v-model="reportModelId"
-              class="h-8 max-w-[132px] rounded-lg border border-black/[0.08] bg-white/80 px-2 text-[11px] text-[#52525b] outline-none dark:border-white/10 dark:bg-white/[0.06] dark:text-[#a1a1a1]"
+              class="h-8 w-[132px] shrink-0 pl-2.5 pr-7 text-[11px] text-[#52525b] dark:text-[#a1a1a1]"
               aria-label="选择报告使用的 AI 模型"
               title="本次报告使用的 AI 模型"
             >
               <option v-for="model in aiModels" :key="model.id" :value="model.id">
                 {{ model.name || model.model }}
               </option>
-            </select>
+            </Select>
             <Button
               variant="ghost"
               size="sm"
@@ -1316,11 +1318,11 @@ function openTodoDetail(todo: Todo): void {
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label class="flex flex-col gap-1.5">
             <span class="text-[12px] font-medium text-[#52525b] dark:text-[#a1a1a1]">开始日期</span>
-            <input v-model="reportStart" type="date" class="ws-date" />
+            <DateInput v-model="reportStart" class="w-full" aria-label="报告开始日期" />
           </label>
           <label class="flex flex-col gap-1.5">
             <span class="text-[12px] font-medium text-[#52525b] dark:text-[#a1a1a1]">结束日期</span>
-            <input v-model="reportEnd" type="date" class="ws-date" />
+            <DateInput v-model="reportEnd" class="w-full" aria-label="报告结束日期" />
           </label>
         </div>
         <p class="text-[11px] text-[#52525b] dark:text-[#a1a1a1]">

@@ -18,6 +18,7 @@ import Toast from '../../shared/components/Toast.vue'
 import ContextMenu from '../../shared/components/ContextMenu.vue'
 import Button from '../../shared/components/ui/Button.vue'
 import { useContextMenu } from '../../shared/contextMenu'
+import Checkbox from '../../shared/components/ui/Checkbox.vue'
 
 const PAGE_SIZE = 500
 const ACTIVE_SIZE = 8
@@ -383,9 +384,8 @@ onMounted(load)
         @contextmenu.prevent.stop="openHomeTodoMenu($event, todo)"
       >
         <label class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center">
-          <input
-            class="ws-home-check h-5 w-5 accent-[#18181b]"
-            type="checkbox"
+          <Checkbox
+            class="ws-home-check h-5 w-5"
             :checked="false"
             :disabled="busy !== null"
             :aria-label="`标记 ${todo.title} 完成`"

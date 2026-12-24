@@ -8,6 +8,7 @@ import Input from '../../../shared/components/ui/Input.vue'
 import { JsonSyntaxError, diffJson, formatJsonPath, parseJson } from '../lib/json'
 import type { JsonDiffItem } from '../lib/json'
 import { useHistory } from '../lib/history'
+import Checkbox from '../../../shared/components/ui/Checkbox.vue'
 
 const DISPLAY_LIMIT = 300
 const left = ref('')
@@ -123,7 +124,7 @@ function truncate(text: string | undefined): string {
       <HistoryButtons :can-undo="canUndo" :can-redo="canRedo" @undo="undo" @redo="redo" />
       <div class="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
         <label class="inline-flex items-center gap-1.5 text-[12.5px]">
-          <input v-model="ignoreArrayOrder" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]">
+          <Checkbox v-model="ignoreArrayOrder" class="h-3.5 w-3.5" />
           <span>忽略数组顺序</span>
         </label>
         <label class="inline-flex items-center gap-2 text-[12.5px]">

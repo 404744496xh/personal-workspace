@@ -8,6 +8,7 @@ import {
   setAtPath
 } from './bodySchema'
 import type { BodyPath, BodySchemaField } from './bodySchema'
+import Select from '../../shared/components/ui/Select.vue'
 
 defineOptions({ name: 'JsonBodyField' })
 
@@ -190,8 +191,8 @@ function onScalarInput(event: Event): void {
   setAtPath(props.root, props.path, parsed.value)
 }
 
-function onSelectChange(event: Event): void {
-  const raw = (event.target as HTMLSelectElement).value
+function onSelectChange(value: string | number): void {
+  const raw = String(value)
   error.value = ''
   if (!raw) {
     deleteAtPath(props.root, props.path)
@@ -269,7 +270,14 @@ function itemSelectValue(index: number): string {
 }
 
 function onArrayItemInput(index: number, event: Event): void {
-  const raw = (event.target as HTMLInputElement | HTMLSelectElement).value
+  applyArrayItemValue(index, (event.target as HTMLInputElement).value)
+}
+
+function onArrayItemSelect(index: number, value: string | number): void {
+  applyArrayItemValue(index, String(value))
+}
+
+function applyArrayItemValue(index: number, raw: string): void {
   const next = items.value.slice()
   const type = innerType.value === 'auto' ? 'string' : innerType.value
   const parsed = raw.trim() === ''
@@ -320,17 +328,17 @@ function removeField(): void {
       </div>
 
       <div class="min-w-0 px-1 py-0.5">
-        <select
+        <Select
           v-if="fieldKind === 'select'"
-          class="ws-body-value h-8 w-full min-w-0 cursor-pointer rounded-lg border border-black/[0.08] bg-white px-2 text-[12px] text-[#18181b] outline-none transition-[border-color,box-shadow] focus:border-black/20 focus:ring-[3px] focus:ring-black/10 dark:border-white/10 dark:bg-white/[0.05] dark:text-[#ededed]"
-          :class="invalid ? 'border-[#dc2626]/50 bg-[#dc2626]/[0.05] focus:border-[#dc2626]/60 focus:ring-[#dc2626]/10 dark:border-[#f87171]/50' : ''"
-          :value="selectValue"
+          class="ws-body-value h-8 w-full min-w-0 pl-2 pr-7 text-[12px]"
+          :class="invalid ? 'border-[#dc2626]/50 bg-[#dc2626]/[0.05] dark:border-[#f87171]/50' : ''"
+          :model-value="selectValue"
           :aria-label="`${node.name} 的值`"
-          @change="onSelectChange"
+          @update:model-value="onSelectChange"
         >
           <option value="">不传</option>
           <option v-for="option in selectOptions" :key="option" :value="option">{{ option }}</option>
-        </select>
+        </Select>
         <textarea
           v-else-if="fieldKind === 'raw' || fieldKind === 'array-raw'"
           class="ws-body-value ws-body-json block w-full min-w-0 resize-y rounded-lg border border-black/[0.08] bg-white px-2 py-1.5 font-mono text-[12px] leading-relaxed text-[#18181b] outline-none transition-[border-color,box-shadow] placeholder:text-black/25 focus:border-black/20 focus:ring-[3px] focus:ring-black/10 dark:border-white/10 dark:bg-white/[0.05] dark:text-[#ededed] dark:placeholder:text-white/25"
@@ -557,16 +565,16 @@ function removeField(): void {
               #{{ index + 1 }}
             </div>
             <div class="min-w-0 px-1 py-0.5">
-              <select
+              <Select
                 v-if="itemSelectOptions.length"
-                class="ws-body-value h-8 w-full min-w-0 cursor-pointer rounded-lg border border-black/[0.08] bg-white px-2 text-[12px] text-[#18181b] outline-none transition-[border-color,box-shadow] focus:border-black/20 focus:ring-[3px] focus:ring-black/10 dark:border-white/10 dark:bg-white/[0.05] dark:text-[#ededed]"
-                :value="itemSelectValue(index)"
+                class="ws-body-value h-8 w-full min-w-0 pl-2 pr-7 text-[12px]"
+                :model-value="itemSelectValue(index)"
                 :aria-label="`${node.name} 第 ${index + 1} 项`"
-                @change="onArrayItemInput(index, $event)"
+                @update:model-value="onArrayItemSelect(index, $event)"
               >
                 <option value="">未选择</option>
                 <option v-for="option in itemSelectOptions" :key="option" :value="option">{{ option }}</option>
-              </select>
+              </Select>
               <input
                 v-else
                 class="ws-body-value h-8 w-full min-w-0 rounded-lg border border-black/[0.08] bg-white px-2 text-[12px] text-[#18181b] outline-none transition-[border-color,box-shadow] placeholder:text-black/25 focus:border-black/20 focus:ring-[3px] focus:ring-black/10 dark:border-white/10 dark:bg-white/[0.05] dark:text-[#ededed] dark:placeholder:text-white/25"

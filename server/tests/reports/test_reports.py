@@ -2,7 +2,7 @@ from datetime import date
 
 from app.core.ai import AiClient
 from app.modules.reports import service as report
-from tests.helpers import PREFIX, note_payload, project_payload
+from tests.helpers import PREFIX, note_payload, project_payload, todo_payload
 
 PAGE_API = "/workspace/api"
 
@@ -197,3 +197,19 @@ def test_report_prompt_excludes_configured_report_todo_name():
     )
     assert "团队例行事务" not in prompt
     assert "报销差旅" in prompt
+
+
+async def test_report_todo_name_prefers_open_matching_todo(app, client):
+    finished = await client.post(
+        f"{PREFIX}/todos",
+        json=todo_payload(title="写周报", completed=True),
+    )
+    assert finished.status_code == 200
+    current = await client.post(
+        f"{PREFIX}/todos",
+        json=todo_payload(title="写周报"),
+    )
+    assert current.status_code == 200
+    async with app.state.db.sessionmaker() as session:
+        name = await report._report_todo_name(session, "tester", "week", "")
+    assert name == current.json()["name"]

@@ -8,6 +8,7 @@ import Input from '../../../shared/components/ui/Input.vue'
 import { REGEX_MAX_MATCHES, REGEX_MAX_TEXT_CHARS, runRegex } from '../lib/regex'
 import type { RegexMatchInfo } from '../lib/regex'
 import { useHistory } from '../lib/history'
+import Checkbox from '../../../shared/components/ui/Checkbox.vue'
 
 const flagOptions = [
   { value: 'g', label: 'g 全局' },
@@ -48,6 +49,13 @@ function clearText(): void {
 }
 
 const flagString = computed(() => flagOptions.map((option) => option.value).filter((value) => flags.value.includes(value)).join(''))
+
+function toggleFlag(value: string, event: Event): void {
+  const checked = (event.target as HTMLInputElement).checked
+  flags.value = checked
+    ? [...flags.value, value]
+    : flags.value.filter((item) => item !== value)
+}
 
 async function execute(): Promise<void> {
   if (!pattern.value) {
@@ -134,7 +142,11 @@ function displayValue(value: string): string {
         <span class="text-[12px] font-medium text-[#52525b] dark:text-[#a1a1a1]">标志</span>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:h-9 sm:max-w-[460px]">
           <label v-for="option in flagOptions" :key="option.value" class="inline-flex items-center gap-1.5 text-[12px]">
-            <input v-model="flags" type="checkbox" :value="option.value" class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]">
+            <Checkbox
+              :checked="flags.includes(option.value)"
+              class="h-3.5 w-3.5"
+              @change="toggleFlag(option.value, $event)"
+            />
             <span class="font-mono">{{ option.label }}</span>
           </label>
         </div>

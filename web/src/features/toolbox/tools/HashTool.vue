@@ -9,6 +9,7 @@ import Select from '../../../shared/components/ui/Select.vue'
 import { hashText, hmacText } from '../lib/crypto'
 import type { DigestFormat, HashAlgorithm } from '../lib/crypto'
 import { useHistory } from '../lib/history'
+import Checkbox from '../../../shared/components/ui/Checkbox.vue'
 
 const input = ref('')
 const algorithm = ref<HashAlgorithm>('SHA-256')
@@ -86,7 +87,7 @@ function clearInput(): void {
       <label class="flex flex-col gap-1.5">
         <span class="text-[12px] font-medium text-[#52525b] dark:text-[#a1a1a1]">模式</span>
         <span class="inline-flex h-9 items-center gap-2 rounded-lg border border-black/[0.08] px-3 dark:border-white/10">
-          <input v-model="hmacEnabled" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]">
+          <Checkbox v-model="hmacEnabled" class="h-3.5 w-3.5" />
           <span class="text-[13px]">使用 HMAC 密钥</span>
         </span>
       </label>

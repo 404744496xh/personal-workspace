@@ -2044,7 +2044,7 @@ async function onSwaggerImported(result: SwaggerImportResult, importedProject: s
       ?? filteredRequests.value[0]
     if (first) await loadDetail(first.name)
   }
-  show(`Swagger 导入完成：新增 ${result.created}，更新 ${result.updated}，跳过 ${result.skipped}`)
+  show(`Swagger 导入完成：新增 ${result.created}，更新 ${result.updated}，移除 ${result.removed ?? 0}，跳过 ${result.skipped}`)
 }
 
 async function refreshHistory(): Promise<void> {
@@ -2298,24 +2298,16 @@ onUnmounted(() => {
         <div class="mt-2.5 flex flex-col gap-2">
           <Input v-model="keyword" placeholder="搜索名称、URL、分组或项目" aria-label="搜索 API 请求" />
           <div class="flex items-center gap-1.5">
-            <div class="relative min-w-0" :style="{ flex: '1.2 1 0%' }">
-              <select
+            <div class="min-w-0" :style="{ flex: '1.2 1 0%' }">
+              <Select
                 v-model="projectFilter"
-                class="h-9 w-full cursor-pointer appearance-none rounded-lg border border-black/[0.08] bg-white pl-2.5 pr-7 text-[12px] text-[#18181b] outline-none transition-[border-color,box-shadow] duration-200 ease-[var(--ws-ease)] focus:border-black/20 focus:ring-[3px] focus:ring-black/15 dark:border-white/10 dark:bg-white/[0.06] dark:text-[#ededed] dark:focus:border-white/20"
+                class="w-full pl-2.5 pr-7 text-[12px]"
                 aria-label="按项目筛选"
               >
                 <option value="">全部项目</option>
                 <option value="__none__">未关联项目</option>
                 <option v-for="item in projects" :key="item.name" :value="item.name">{{ item.title }}</option>
-              </select>
-              <svg
-                class="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-black/30 dark:text-white/30"
-                viewBox="0 0 16 16"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
+              </Select>
             </div>
             <button
               v-if="sidebarTab === 'requests'"
@@ -2673,7 +2665,7 @@ onUnmounted(() => {
               class="w-[126px] lg:w-[160px]"
               aria-label="关联项目"
               :title="projectTitleOf(project) || '未关联项目'"
-              @update:model-value="onProjectChange"
+              @update:model-value="onProjectChange(String($event))"
             >
               <option value="">未关联项目</option>
               <option v-for="item in projects" :key="item.name" :value="item.name">{{ item.title }}</option>
@@ -2695,7 +2687,7 @@ onUnmounted(() => {
               class="w-[112px] lg:w-[132px]"
               aria-label="请求环境"
               :title="selectedEnvironment?.url || ''"
-              @update:model-value="onEnvironmentChange"
+              @update:model-value="onEnvironmentChange(String($event))"
             >
               <option value="">{{ projectEnvironments.length ? '不指定环境' : '未配置环境 URL' }}</option>
               <option v-for="item in projectEnvironments" :key="item.name" :value="item.name">
@@ -2751,24 +2743,14 @@ onUnmounted(() => {
           </div>
 
           <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 lg:py-3">
-            <div class="relative shrink-0">
-              <select
-                v-model="method"
-                class="ws-api-method h-9 w-[108px] cursor-pointer appearance-none rounded-lg border border-black/[0.08] bg-white/80 pl-3 pr-8 text-[13px] font-bold outline-none transition-[border-color,box-shadow] focus:border-black/20 focus:ring-[3px] focus:ring-black/15 dark:border-white/10 dark:bg-white/[0.06] dark:focus:border-white/20"
-                :class="methodTextClass(method)"
-                aria-label="请求方法"
-              >
-                <option v-for="item in API_METHODS" :key="item" :value="item">{{ item }}</option>
-              </select>
-              <svg
-                class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-black/30 dark:text-white/30"
-                viewBox="0 0 20 20"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path d="M6 8l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </div>
+            <Select
+              v-model="method"
+              class="ws-api-method h-9 w-[108px] shrink-0 pl-3 pr-8 text-[13px] font-bold"
+              :class="methodTextClass(method)"
+              aria-label="请求方法"
+            >
+              <option v-for="item in API_METHODS" :key="item" :value="item">{{ item }}</option>
+            </Select>
             <Input
               v-model="url"
               class="min-w-[200px] flex-1 font-mono"

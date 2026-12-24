@@ -7,6 +7,7 @@ import Textarea from '../../shared/components/ui/Textarea.vue'
 import { generatePassword } from './crypto'
 import { API_PROVIDERS, ITEM_TYPES, fieldsFromTemplates, templateFields } from './templates'
 import type { VaultCategory, VaultEntry, VaultField, VaultItemPayload, VaultItemType } from './types'
+import Checkbox from '../../shared/components/ui/Checkbox.vue'
 
 const props = defineProps<{
   entry: VaultEntry | null
@@ -265,11 +266,11 @@ function submit(): void {
               autocomplete="off"
             />
             <label class="inline-flex items-center gap-1 text-[12px] text-[#52525b] dark:text-[#a1a1a1]">
-              <input v-model="field.secret" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]">
+              <Checkbox v-model="field.secret" class="h-3.5 w-3.5" />
               密文
             </label>
             <label class="inline-flex items-center gap-1 text-[12px] text-[#52525b] dark:text-[#a1a1a1]">
-              <input v-model="field.multiline" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]">
+              <Checkbox v-model="field.multiline" class="h-3.5 w-3.5" />
               多行
             </label>
             <Button
@@ -323,7 +324,7 @@ function submit(): void {
       </label>
 
       <label class="inline-flex items-center gap-2 text-[13px]">
-        <input v-model="favorite" type="checkbox" class="h-4 w-4 accent-[#18181b] dark:accent-[#ededed]">
+        <Checkbox v-model="favorite" class="h-4 w-4" />
         标记为收藏
       </label>
 

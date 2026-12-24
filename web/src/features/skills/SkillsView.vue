@@ -17,6 +17,7 @@ import SkillEditor from './SkillEditor.vue'
 import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
 import ContextMenu from '../../shared/components/ContextMenu.vue'
 import Toast from '../../shared/components/Toast.vue'
+import Checkbox from '../../shared/components/ui/Checkbox.vue'
 
 const emit = defineEmits<{ unauthorized: [] }>()
 
@@ -242,7 +243,7 @@ onMounted(load)
             @change="onFileChange"
           />
           <label class="flex items-center gap-1.5 text-[12px] text-[#52525b] dark:text-[#a1a1a1]">
-            <input v-model="overwrite" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b]">
+            <Checkbox v-model="overwrite" class="h-3.5 w-3.5" />
             覆盖同名
           </label>
           <Button :disabled="uploading" @click="chooseFile">

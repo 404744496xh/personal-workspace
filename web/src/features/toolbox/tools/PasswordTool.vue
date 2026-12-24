@@ -5,6 +5,7 @@ import Button from '../../../shared/components/ui/Button.vue'
 import Input from '../../../shared/components/ui/Input.vue'
 import { generatePassword, PASSWORD_CHARSETS } from '../lib/random'
 import type { PasswordOptions } from '../lib/random'
+import Checkbox from '../../../shared/components/ui/Checkbox.vue'
 
 const length = ref('20')
 const uppercase = ref(true)
@@ -58,19 +59,19 @@ const strength = computed(() => {
       </label>
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2 pb-1.5">
         <label class="inline-flex items-center gap-1.5 text-[12.5px]">
-          <input v-model="uppercase" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]">大写字母
+          <Checkbox v-model="uppercase" class="h-3.5 w-3.5" />大写字母
         </label>
         <label class="inline-flex items-center gap-1.5 text-[12.5px]">
-          <input v-model="lowercase" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]">小写字母
+          <Checkbox v-model="lowercase" class="h-3.5 w-3.5" />小写字母
         </label>
         <label class="inline-flex items-center gap-1.5 text-[12.5px]">
-          <input v-model="digits" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]">数字
+          <Checkbox v-model="digits" class="h-3.5 w-3.5" />数字
         </label>
         <label class="inline-flex items-center gap-1.5 text-[12.5px]">
-          <input v-model="symbols" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]">符号
+          <Checkbox v-model="symbols" class="h-3.5 w-3.5" />符号
         </label>
         <label class="inline-flex items-center gap-1.5 text-[12.5px]">
-          <input v-model="excludeAmbiguous" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]">排除易混淆字符
+          <Checkbox v-model="excludeAmbiguous" class="h-3.5 w-3.5" />排除易混淆字符
         </label>
       </div>
       <Button variant="primary" class="sm:ml-auto" @click="regenerate">重新生成</Button>

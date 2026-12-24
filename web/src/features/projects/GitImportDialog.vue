@@ -8,6 +8,8 @@ import { copyText, messageOf } from '../../shared/utils'
 import Modal from '../../shared/components/ui/Modal.vue'
 import Button from '../../shared/components/ui/Button.vue'
 import Textarea from '../../shared/components/ui/Textarea.vue'
+import Select from '../../shared/components/ui/Select.vue'
+import Checkbox from '../../shared/components/ui/Checkbox.vue'
 
 const props = defineProps<{
   project: Project
@@ -129,12 +131,9 @@ async function save(): Promise<void> {
 
       <section v-if="needsRepo" class="flex flex-wrap items-center gap-2">
         <span class="text-[12px] font-medium text-[#18181b] dark:text-[#ededed]">导入到</span>
-        <select
-          v-model="targetRepo"
-          class="h-9 rounded-lg border border-black/[0.08] bg-white px-2 text-[13px] text-[#18181b] outline-none dark:border-white/10 dark:bg-white/[0.06] dark:text-[#ededed]"
-        >
+        <Select v-model="targetRepo" class="w-[180px] pl-2.5 pr-7" aria-label="导入到的代码仓库">
           <option v-for="item in repos" :key="item.id" :value="item.id">{{ item.name }}</option>
-        </select>
+        </Select>
         <span class="text-[11px] text-[#a1a1aa] dark:text-[#a1a1a1]">只写入选中的仓库，其他仓库的历史不变</span>
       </section>
 
@@ -164,7 +163,7 @@ async function save(): Promise<void> {
         <span v-if="undatedCount">其中 {{ undatedCount }} 条没有作者时间，报告不会计入</span>
         <span v-if="dateRange">{{ dateRange }}</span>
         <label class="ml-auto inline-flex cursor-pointer items-center gap-1.5">
-          <input v-model="merge" type="checkbox" class="h-3.5 w-3.5 accent-[#18181b]" />
+          <Checkbox v-model="merge" class="h-3.5 w-3.5" />
           保留已有历史（合并去重）
         </label>
       </section>

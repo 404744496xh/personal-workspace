@@ -17,8 +17,10 @@ import Modal from '../../shared/components/ui/Modal.vue'
 import Button from '../../shared/components/ui/Button.vue'
 import Input from '../../shared/components/ui/Input.vue'
 import Select from '../../shared/components/ui/Select.vue'
+import DateInput from '../../shared/components/ui/DateInput.vue'
 import Textarea from '../../shared/components/ui/Textarea.vue'
 import ModuleEditor from '../../shared/components/ModuleEditor.vue'
+import Checkbox from '../../shared/components/ui/Checkbox.vue'
 
 const props = defineProps<{
   project: Project | null
@@ -558,10 +560,9 @@ function submit(): void {
                 {{ item.label }}
               </option>
             </Select>
-            <input
+            <DateInput
               v-model="row.date"
-              type="date"
-              class="ws-date min-w-0 flex-1"
+              class="min-w-0 flex-1"
               :aria-label="`第 ${index + 1} 段开始日期`"
             />
             <Button
@@ -601,7 +602,7 @@ function submit(): void {
       </label>
 
       <label class="ws-field flex items-start gap-2 rounded-[12px] bg-black/[0.03] px-3 py-2 dark:bg-white/[0.04]">
-        <input v-model="reportExcluded" type="checkbox" class="mt-0.5 h-4 w-4 accent-[#18181b]">
+        <Checkbox v-model="reportExcluded" class="mt-0.5 h-4 w-4" />
         <span class="flex flex-col">
           <span class="text-[13px] font-medium">不参与汇报</span>
           <span class="text-[12px] text-[#52525b] dark:text-[#a1a1a1]">勾选后，该项目的待办、文档、阶段与进度都不进入周报 / 月报 / 年终总结；已归档项目会自动排除，无需勾选</span>
@@ -725,11 +726,10 @@ function submit(): void {
 
             <template v-if="item.auth.type === 'bearer'">
               <label class="flex items-center gap-2 text-[12px] text-[#52525b] dark:text-[#a1a1a1]">
-                <input
+                <Checkbox
                   v-model="item.auth.autoLogin.enabled"
-                  type="checkbox"
-                  class="h-4 w-4 accent-[#18181b] dark:accent-[#ededed]"
-                >
+                  class="h-4 w-4"
+                 />
                 <span>自动获取 / 刷新 Token（Token 过期自动登录）</span>
               </label>
               <div v-if="!item.auth.autoLogin.enabled" class="grid gap-1">
@@ -927,14 +927,11 @@ function submit(): void {
         >
           <div class="flex items-center gap-2">
             <Input v-model="repo.name" maxlength="50" placeholder="仓库名，如 前端" />
-            <select
-              v-model="repo.platform"
-              class="h-9 shrink-0 rounded-lg border border-black/[0.08] bg-white px-2 text-[13px] text-[#18181b] outline-none dark:border-white/10 dark:bg-white/[0.06] dark:text-[#ededed]"
-            >
+            <Select v-model="repo.platform" class="w-[104px] shrink-0 pl-2.5 pr-7" aria-label="代码仓库平台">
               <option v-for="item in REPO_PLATFORMS" :key="item.value" :value="item.value">
                 {{ item.label }}
               </option>
-            </select>
+            </Select>
             <button
               type="button"
               class="shrink-0 rounded-lg px-2 py-1.5 text-[12px] text-[#dc2626] transition-colors hover:bg-[#dc2626]/[0.08]"

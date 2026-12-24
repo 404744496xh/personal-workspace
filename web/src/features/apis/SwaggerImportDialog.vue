@@ -9,6 +9,7 @@ import type { Project } from '../projects/types'
 import { importSwagger } from './api'
 import { resolveEnvironmentUrl, usesEnvironment } from './helpers'
 import type { SwaggerImportPayload, SwaggerImportResult } from './types'
+import Checkbox from '../../shared/components/ui/Checkbox.vue'
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024
 
@@ -154,7 +155,7 @@ async function submit(): Promise<void> {
         <Select
           :model-value="project"
           aria-label="导入到项目"
-          @update:model-value="onProjectChange"
+          @update:model-value="onProjectChange(String($event))"
         >
           <option v-if="!projects.length" value="">还没有项目</option>
           <option v-for="item in projects" :key="item.name" :value="item.name">{{ item.title }}</option>
@@ -236,11 +237,11 @@ async function submit(): Promise<void> {
       </div>
 
       <label class="flex items-start gap-2 rounded-[12px] bg-black/[0.03] px-3 py-2 dark:bg-white/[0.04]">
-        <input v-model="sync" type="checkbox" class="mt-0.5 h-4 w-4 accent-[#18181b] dark:accent-[#ededed]">
+        <Checkbox v-model="sync" class="mt-0.5 h-4 w-4" />
         <span class="flex flex-col">
           <span class="text-[13px] font-medium">同步已有接口</span>
           <span class="text-[11px] leading-relaxed text-[#52525b] dark:text-[#a1a1a1]">
-            方法 + 路径相同的已导入接口会更新标题、参数、请求体、文档说明和请求头；不勾选则跳过已存在接口。
+            方法 + 路径相同的已导入接口会更新标题、参数、请求体、文档说明和请求头，文档中已不存在的导入接口会被移除（不影响手动创建的请求）；不勾选则跳过已存在接口且不删除。
           </span>
         </span>
       </label>

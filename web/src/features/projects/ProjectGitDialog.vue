@@ -13,6 +13,7 @@ import GitImportDialog from './GitImportDialog.vue'
 import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
 import Toast from '../../shared/components/Toast.vue'
 import Button from '../../shared/components/ui/Button.vue'
+import DateInput from '../../shared/components/ui/DateInput.vue'
 
 const props = defineProps<{ project: Project }>()
 const emit = defineEmits<{ close: []; unauthorized: [] }>()
@@ -445,18 +446,18 @@ onUnmounted(() => {
         />
         <label class="flex items-center gap-1 text-[#52525b] dark:text-[#a1a1a1]">
           从
-          <input
+          <DateInput
             v-model="from"
-            type="date"
-            class="h-8 rounded-lg border border-black/[0.08] bg-white/80 px-2 text-[12px] dark:border-white/10 dark:bg-white/[0.06] dark:text-[#ededed]"
+            class="h-8 w-[132px] pl-2.5 pr-8 text-[12px]"
+            aria-label="提交开始日期"
           />
         </label>
         <label class="flex items-center gap-1 text-[#52525b] dark:text-[#a1a1a1]">
           到
-          <input
+          <DateInput
             v-model="to"
-            type="date"
-            class="h-8 rounded-lg border border-black/[0.08] bg-white/80 px-2 text-[12px] dark:border-white/10 dark:bg-white/[0.06] dark:text-[#ededed]"
+            class="h-8 w-[132px] pl-2.5 pr-8 text-[12px]"
+            aria-label="提交结束日期"
           />
         </label>
         <button

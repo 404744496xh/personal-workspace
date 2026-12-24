@@ -11,6 +11,8 @@ import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
 import Toast from '../../shared/components/Toast.vue'
 import { associatedLocalFolder, loadAssociatedLocalFolder } from '../notebook/localFolderStore'
 import { collectLocalFolderBackupFiles, ensureLocalReadPermission } from '../notebook/localFs'
+import Checkbox from '../../shared/components/ui/Checkbox.vue'
+import Radio from '../../shared/components/ui/Radio.vue'
 
 const emit = defineEmits<{ unauthorized: []; supported: [value: boolean] }>()
 
@@ -308,11 +310,10 @@ onMounted(() => {
       <label
         class="mt-4 flex cursor-pointer items-start gap-2 rounded-lg bg-black/[0.03] px-3 py-2 text-[12px] leading-relaxed text-[#52525b] dark:bg-white/[0.05] dark:text-[#a1a1a1]"
       >
-        <input
+        <Checkbox
           v-model="includeLocalFolders"
-          type="checkbox"
-          class="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[#18181b] dark:accent-[#ededed]"
-        >
+          class="mt-0.5 h-3.5 w-3.5 shrink-0"
+         />
         <span>
           <strong class="font-medium text-[#18181b] dark:text-[#ededed]">同时导出关联的本地文件夹</strong>（默认不导出）
           <span class="block">
@@ -457,7 +458,7 @@ onMounted(() => {
           将使用 {{ formatDateTime(restoreTarget.createdAt) }} 的{{ KIND_LABELS[restoreTarget.kind] }}备份恢复当前账号数据。
         </p>
         <label class="flex cursor-pointer items-start gap-2 rounded-lg border border-black/[0.08] p-2.5 dark:border-white/[0.08]">
-          <input v-model="restoreReplace" type="radio" :value="true" class="mt-0.5 h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]" />
+          <Radio v-model="restoreReplace" :value="true" class="mt-0.5 h-3.5 w-3.5" />
           <span>
             <span class="block font-medium">覆盖恢复</span>
             <span class="block text-[12px] text-[#52525b] dark:text-[#a1a1a1]">
@@ -466,7 +467,7 @@ onMounted(() => {
           </span>
         </label>
         <label class="flex cursor-pointer items-start gap-2 rounded-lg border border-black/[0.08] p-2.5 dark:border-white/[0.08]">
-          <input v-model="restoreReplace" type="radio" :value="false" class="mt-0.5 h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]" />
+          <Radio v-model="restoreReplace" :value="false" class="mt-0.5 h-3.5 w-3.5" />
           <span>
             <span class="block font-medium">合并恢复</span>
             <span class="block text-[12px] text-[#52525b] dark:text-[#a1a1a1]">
@@ -475,7 +476,7 @@ onMounted(() => {
           </span>
         </label>
         <label class="flex cursor-pointer items-center gap-2 text-[12px]">
-          <input v-model="restoreBackupFirst" type="checkbox" class="h-4 w-4 accent-[#18181b] dark:accent-[#ededed]" />
+          <Checkbox v-model="restoreBackupFirst" class="h-4 w-4" />
           恢复前先备份当前数据（生成一份「恢复前」备份）
         </label>
         <p

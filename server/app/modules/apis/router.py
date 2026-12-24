@@ -94,7 +94,7 @@ async def import_swagger(
     owner: str = Depends(current_owner),
     session: AsyncSession = Depends(get_session),
 ) -> SwaggerImportResponse:
-    """导入 OpenAPI 3.x 或 Swagger 2.0 JSON：传 `content` 直接解析，或传 `sourceUrl` 由后端拉取（可按 `environment` 复用项目环境默认鉴权与自动登录）。`sync=true` 时按「方法 + 路径」覆盖规格字段、分组与 `docs`，保留已选环境与认证；仅规格实际变化的接口计入 `updated`，未变化或未变化接口计入 `skipped`；`sync=false` 时已存在请求跳过。返回 `{sourceUrl, total, created, updated, skipped}`，`swaggerUrl` 会回写到项目。"""
+    """导入 OpenAPI 3.x 或 Swagger 2.0 JSON：传 `content` 直接解析，或传 `sourceUrl` 由后端拉取（可按 `environment` 复用项目环境默认鉴权与自动登录）。`sync=true` 时按「方法 + 路径」覆盖规格字段、分组与 `docs`，保留已选环境与认证，并删除文档中已不存在的 SWAGGER 导入接口（手动创建请求不受影响）；仅规格实际变化的接口计入 `updated`，未变化接口计入 `skipped`，删除的接口计入 `removed` 并在 `removedNames` 返回；`sync=false` 时已存在请求跳过且不删除。返回 `{sourceUrl, total, created, updated, skipped, removed, removedNames}`，`swaggerUrl` 会回写到项目。"""
     return await swagger.import_swagger(session, owner, payload)
 
 

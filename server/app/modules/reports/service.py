@@ -648,9 +648,25 @@ async def _report_todo_name(
         "month": ("写月报", "月报"),
         "year": ("年终总结", "写年终总结", "年终述职"),
     }.get(view, ("写周报", "周报"))
+    # 循环待办完成后会生成同名下一条，优先匹配未完成的，避免反复关联旧条
     todo = await session.scalar(
-        select(Todo).where(Todo.owner == owner, Todo.title.in_(candidates)).limit(1)
+        select(Todo)
+        .where(
+            Todo.owner == owner,
+            Todo.title.in_(candidates),
+            Todo.completed.is_(False),
+            Todo.dismissed.is_(False),
+        )
+        .order_by(Todo.created_at.desc())
+        .limit(1)
     )
+    if todo is None:
+        todo = await session.scalar(
+            select(Todo)
+            .where(Todo.owner == owner, Todo.title.in_(candidates))
+            .order_by(Todo.created_at.desc())
+            .limit(1)
+        )
     return todo.name if todo else ""
 
 

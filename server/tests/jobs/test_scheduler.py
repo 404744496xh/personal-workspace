@@ -4,6 +4,7 @@ from sqlalchemy import select
 
 from app.modules.jobs import scheduler
 from app.modules.jobs.models import Job
+from tests.helpers import PREFIX, todo_payload
 
 
 def _row(**overrides) -> dict:
@@ -189,3 +190,85 @@ async def test_run_report_job_creates_note(app, monkeypatch):
         row = await jobs.get(session, "tester", job.id)
         assert row is not None and row.status == "done"
         assert row.result.get("view") == "week"
+
+
+async def test_run_report_job_completes_linked_todo(app, client, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.modules.jobs import service as jobs
+    from app.modules.todos.models import Todo
+
+    created = await client.post(
+        f"{PREFIX}/todos",
+        json=todo_payload(
+            title="写周报",
+            recurrence="WEEKLY",
+            dueDate=date.today().isoformat(),
+        ),
+    )
+    assert created.status_code == 200
+    todo_name = created.json()["name"]
+
+    async def fake_generate(session, owner, view, start, end):
+        return SimpleNamespace(
+            title="2026-12-14 ~ 2026-12-20 工作周报",
+            content="# 周报\n\n内容",
+            todo=todo_name,
+        )
+
+    monkeypatch.setattr(scheduler.report, "generate", fake_generate)
+    async with app.state.db.sessionmaker() as session:
+        job = await jobs.enqueue(
+            session,
+            owner="tester",
+            kind="report.generate",
+            subject="week:2026-12-14:2026-12-20",
+            payload={"view": "week", "start": "2026-12-14", "end": "2026-12-20"},
+            max_attempts=1,
+        )
+    await scheduler.run_report_job(app.state.db, job)
+    async with app.state.db.sessionmaker() as session:
+        todo = await session.scalar(select(Todo).where(Todo.name == todo_name))
+        assert todo is not None
+        assert todo.completed is True
+        assert todo.completed_at is not None
+        # 循环待办完成后自动生成下一周期
+        next_occurrences = list(
+            await session.scalars(
+                select(Todo).where(
+                    Todo.series_id == todo.series_id,
+                    Todo.name != todo_name,
+                )
+            )
+        )
+        assert len(next_occurrences) == 1
+        assert next_occurrences[0].completed is False
+
+
+async def test_run_report_job_keeps_unlinked_todo_untouched(app, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.modules.jobs import service as jobs
+
+    async def fake_generate(session, owner, view, start, end):
+        return SimpleNamespace(
+            title="2026-12-14 ~ 2026-12-20 工作周报",
+            content="# 周报\n\n内容",
+            todo="missing-todo",
+        )
+
+    monkeypatch.setattr(scheduler.report, "generate", fake_generate)
+    async with app.state.db.sessionmaker() as session:
+        job = await jobs.enqueue(
+            session,
+            owner="tester",
+            kind="report.generate",
+            subject="week:2026-12-14:2026-12-20",
+            payload={"view": "week", "start": "2026-12-14", "end": "2026-12-20"},
+            max_attempts=1,
+        )
+    await scheduler.run_report_job(app.state.db, job)
+    async with app.state.db.sessionmaker() as session:
+        row = await jobs.get(session, "tester", job.id)
+        assert row is not None and row.status == "done"
+

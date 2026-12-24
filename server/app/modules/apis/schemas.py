@@ -406,7 +406,8 @@ class SwaggerImportRequest(ApiModel):
         default=None, max_length=32, description="拉取 Swagger 时复用的项目环境名称（默认鉴权与自动登录）"
     )
     sync: bool = Field(
-        default=True, description="true 覆盖已存在请求的规格字段 / 分组 / docs 并保留环境与认证；false 跳过已存在请求"
+        default=True,
+        description="true 覆盖已存在请求的规格字段 / 分组 / docs、保留环境与认证，并删除文档中已不存在的 SWAGGER 接口；false 只新增并跳过已存在请求，不删除",
     )
 
     @field_validator("project")
@@ -443,6 +444,11 @@ class SwaggerImportResponse(ApiModel):
     created: int = Field(description="新创建的请求数量")
     updated: int = Field(description="规格实际变化并更新的请求数量")
     skipped: int = Field(description="未变化或已存在而跳过的请求数量")
+    removed: int = Field(default=0, description="文档中已不存在而被删除的 SWAGGER 导入请求数量")
+    removed_names: list[str] = Field(
+        default_factory=list,
+        description="本次删除的 SWAGGER 导入请求 name 列表",
+    )
     created_names: list[str] = Field(
         default_factory=list,
         description="本次新建的请求 name 列表（按文档顺序）",

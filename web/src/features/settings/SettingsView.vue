@@ -34,11 +34,15 @@ import { useToast } from '../../shared/lib/toast'
 import Button from '../../shared/components/ui/Button.vue'
 import Input from '../../shared/components/ui/Input.vue'
 import SearchSelect from '../../shared/components/ui/SearchSelect.vue'
+import Select from '../../shared/components/ui/Select.vue'
 import BackupView from './BackupView.vue'
 import VaultView from '../vault/VaultView.vue'
 import SkillsView from '../skills/SkillsView.vue'
 import UsageGuide from './UsageGuide.vue'
 import Toast from '../../shared/components/Toast.vue'
+import Checkbox from '../../shared/components/ui/Checkbox.vue'
+import Radio from '../../shared/components/ui/Radio.vue'
+import TimeInput from '../../shared/components/ui/TimeInput.vue'
 
 const props = defineProps<{ initialCategory?: string }>()
 const emit = defineEmits<{
@@ -190,10 +194,6 @@ function removeAiModel(id: string): void {
   delete modelTestErrors.value[id]
 }
 
-function selectAiModel(id: string): void {
-  form.value.currentModelId = id
-}
-
 function setFeatureModel(key: string, modelId: string): void {
   const map = form.value.aiFeatureModels ?? (form.value.aiFeatureModels = {})
   if (!modelId) {
@@ -212,12 +212,14 @@ function syncLegacyAiFields(): void {
 }
 // 自动报告可选关联到具体待办；留空时沿用原来的同名待办自动匹配
 const todos = ref<Todo[]>([])
-const todoOptions = computed(() => [
-  { value: '', label: '自动匹配同名待办' },
-  ...[...todos.value]
+// 只列未完成待办；当前已选中的保留，避免已保存的关联显示为空
+function todoOptionsFor(current: string): { value: string; label: string }[] {
+  const options = todos.value
+    .filter((todo) => (!todo.completed && !todo.dismissed) || todo.name === current)
     .sort((left, right) => left.title.localeCompare(right.title, 'zh-CN'))
     .map((todo) => ({ value: todo.name, label: todo.title }))
-])
+  return [{ value: '', label: '自动匹配同名待办' }, ...options]
+}
 const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
@@ -773,9 +775,8 @@ onUnmounted(() => {
                       <p class="truncate text-[11px] text-[#52525b] dark:text-[#a1a1a1]">{{ item.subtitle }}</p>
                     </div>
                     <label class="flex shrink-0 cursor-pointer items-center gap-1.5 text-[12px]">
-                      <input
-                        type="checkbox"
-                        class="h-4 w-4 accent-[#18181b] dark:accent-[#ededed]"
+                      <Checkbox
+                        class="h-4 w-4"
                         :checked="!isNavHidden(item.key)"
                         @change="toggleNavHidden(item.key, $event)"
                       />
@@ -838,9 +839,8 @@ onUnmounted(() => {
                       <p class="truncate text-[11px] text-[#52525b] dark:text-[#a1a1a1]">{{ item.subtitle }}</p>
                     </div>
                     <label class="flex shrink-0 cursor-pointer items-center gap-1.5 text-[12px]">
-                      <input
-                        type="checkbox"
-                        class="h-4 w-4 accent-[#18181b] dark:accent-[#ededed]"
+                      <Checkbox
+                        class="h-4 w-4"
                         :checked="isProjectCardActionEnabled(item.key)"
                         @change="toggleProjectCardAction(item.key, $event)"
                       />
@@ -906,12 +906,11 @@ onUnmounted(() => {
                   >
                     <div class="flex items-center gap-2">
                       <label class="flex cursor-pointer items-center gap-2 text-[12px] font-medium text-[#52525b] dark:text-[#a1a1a1]">
-                        <input
-                          type="radio"
-                          class="h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]"
-                          :checked="form.currentModelId === model.id"
+                        <Radio
+                          v-model="form.currentModelId"
+                          class="h-3.5 w-3.5"
+                          :value="model.id"
                           :aria-label="`使用 ${model.name || model.model || '该模型'}`"
-                          @change="selectAiModel(model.id)"
                         />
                         当前使用
                       </label>
@@ -982,17 +981,17 @@ onUnmounted(() => {
                         class="flex items-center justify-between gap-3 rounded-lg bg-black/[0.02] px-3 py-2 dark:bg-white/[0.04]"
                       >
                         <span class="text-[12px] font-medium text-[#52525b] dark:text-[#a1a1a1]">{{ feature.label }}</span>
-                        <select
-                          :value="form.aiFeatureModels?.[feature.key] ?? ''"
-                          class="ws-time-input max-w-[170px]"
+                        <Select
+                          :model-value="form.aiFeatureModels?.[feature.key] ?? ''"
+                          class="h-8 w-[170px] shrink-0 pl-2.5 pr-7 text-[12px]"
                           :aria-label="`${feature.label}使用的模型`"
-                          @change="setFeatureModel(feature.key, ($event.target as HTMLSelectElement).value)"
+                          @update:model-value="setFeatureModel(feature.key, String($event))"
                         >
                           <option value="">跟随当前模型</option>
                           <option v-for="model in form.aiModels ?? []" :key="model.id" :value="model.id">
                             {{ model.name || model.model || '未命名模型' }}
                           </option>
-                        </select>
+                        </Select>
                       </label>
                     </div>
                   </div>
@@ -1086,24 +1085,24 @@ onUnmounted(() => {
                   <div class="mt-5 rounded-[12px] bg-black/[0.03] p-3 dark:bg-white/[0.04]">
                   <h4 class="text-[13px] font-semibold">自动生成</h4>
                   <p class="mt-0.5 text-[11px] leading-relaxed text-[#a1a1aa]">
-                    按服务器时区执行，日期和时间都可改；到点后当天内可补跑，生成后写入同标题报告文档。第一次使用需保存一次设置，定时任务才会记录执行账号。关联待办留空时沿用原来的同名待办自动匹配。
+                    按服务器时区执行，日期和时间都可改；到点后当天内可补跑，生成后写入同标题报告文档。第一次使用需保存一次设置，定时任务才会记录执行账号。关联待办留空时沿用原来的同名待办自动匹配，生成完成后会把关联待办标记为完成。
                   </p>
                   <div class="mt-3 flex flex-col gap-2">
                     <div class="flex flex-wrap items-center gap-2 text-[12px]">
                       <label class="flex items-center gap-2">
-                        <input v-model="form.autoWeeklyEnabled" type="checkbox" class="h-4 w-4 accent-[#18181b]">
+                        <Checkbox v-model="form.autoWeeklyEnabled" class="h-4 w-4" />
                         <span class="w-[64px] font-medium">周报</span>
                       </label>
                       <span class="text-[#52525b] dark:text-[#a1a1a1]">每周</span>
-                      <select v-model.number="form.autoWeeklyDay" class="ws-time-input">
+                      <Select v-model="form.autoWeeklyDay" class="h-8 w-[84px] shrink-0 pl-2.5 pr-7 text-[12px]" aria-label="每周生成日">
                         <option v-for="day in WEEKDAYS" :key="day.value" :value="day.value">{{ day.label }}</option>
-                      </select>
-                      <input v-model="form.autoWeeklyTime" type="time" class="ws-time-input">
+                      </Select>
+                      <TimeInput v-model="form.autoWeeklyTime" class="h-8 w-[92px] shrink-0" aria-label="周报生成时间" />
                       <span class="ml-auto flex items-center gap-1.5">
                         <span class="text-[#52525b] dark:text-[#a1a1a1]">关联待办</span>
                         <SearchSelect
                           v-model="form.autoWeeklyTodo"
-                          :options="todoOptions"
+                          :options="todoOptionsFor(form.autoWeeklyTodo)"
                           placeholder="自动匹配同名待办"
                           aria-label="周报关联待办"
                           class="h-8 w-[200px]"
@@ -1112,21 +1111,21 @@ onUnmounted(() => {
                     </div>
                     <div class="flex flex-wrap items-center gap-2 text-[12px]">
                       <label class="flex items-center gap-2">
-                        <input v-model="form.autoMonthlyEnabled" type="checkbox" class="h-4 w-4 accent-[#18181b]">
+                        <Checkbox v-model="form.autoMonthlyEnabled" class="h-4 w-4" />
                         <span class="w-[64px] font-medium">月报</span>
                       </label>
                       <span class="text-[#52525b] dark:text-[#a1a1a1]">每月</span>
-                      <select v-model.number="form.autoMonthlyDay" class="ws-time-input">
+                      <Select v-model="form.autoMonthlyDay" class="h-8 w-[124px] shrink-0 pl-2.5 pr-7 text-[12px]" aria-label="每月生成日">
                         <option :value="-1">最后一个工作日</option>
                         <option :value="0">最后一天</option>
                         <option v-for="day in DAYS" :key="day" :value="day">{{ day }} 日</option>
-                      </select>
-                      <input v-model="form.autoMonthlyTime" type="time" class="ws-time-input">
+                      </Select>
+                      <TimeInput v-model="form.autoMonthlyTime" class="h-8 w-[92px] shrink-0" aria-label="月报生成时间" />
                       <span class="ml-auto flex items-center gap-1.5">
                         <span class="text-[#52525b] dark:text-[#a1a1a1]">关联待办</span>
                         <SearchSelect
                           v-model="form.autoMonthlyTodo"
-                          :options="todoOptions"
+                          :options="todoOptionsFor(form.autoMonthlyTodo)"
                           placeholder="自动匹配同名待办"
                           aria-label="月报关联待办"
                           class="h-8 w-[200px]"
@@ -1135,22 +1134,22 @@ onUnmounted(() => {
                     </div>
                     <div class="flex flex-wrap items-center gap-2 text-[12px]">
                       <label class="flex items-center gap-2">
-                        <input v-model="form.autoYearlyEnabled" type="checkbox" class="h-4 w-4 accent-[#18181b]">
+                        <Checkbox v-model="form.autoYearlyEnabled" class="h-4 w-4" />
                         <span class="w-[64px] font-medium">年终总结</span>
                       </label>
                       <span class="text-[#52525b] dark:text-[#a1a1a1]">每年</span>
-                      <select v-model.number="form.autoYearlyMonth" class="ws-time-input">
+                      <Select v-model="form.autoYearlyMonth" class="h-8 w-[76px] shrink-0 pl-2.5 pr-7 text-[12px]" aria-label="每年生成月份">
                         <option v-for="month in MONTHS" :key="month" :value="month">{{ month }} 月</option>
-                      </select>
-                      <select v-model.number="form.autoYearlyDay" class="ws-time-input">
+                      </Select>
+                      <Select v-model="form.autoYearlyDay" class="h-8 w-[76px] shrink-0 pl-2.5 pr-7 text-[12px]" aria-label="每年生成日">
                         <option v-for="day in DAYS" :key="day" :value="day">{{ day }} 日</option>
-                      </select>
-                      <input v-model="form.autoYearlyTime" type="time" class="ws-time-input">
+                      </Select>
+                      <TimeInput v-model="form.autoYearlyTime" class="h-8 w-[92px] shrink-0" aria-label="年终总结生成时间" />
                       <span class="ml-auto flex items-center gap-1.5">
                         <span class="text-[#52525b] dark:text-[#a1a1a1]">关联待办</span>
                         <SearchSelect
                           v-model="form.autoYearlyTodo"
-                          :options="todoOptions"
+                          :options="todoOptionsFor(form.autoYearlyTodo)"
                           placeholder="自动匹配同名待办"
                           aria-label="年终总结关联待办"
                           class="h-8 w-[200px]"
@@ -1353,15 +1352,14 @@ onUnmounted(() => {
                   </p>
                   <div class="mt-3 flex flex-wrap items-center gap-2 text-[12px]">
                     <label class="flex cursor-pointer items-center gap-2">
-                      <input
+                      <Checkbox
                         v-model="form.autoBackupEnabled"
-                        type="checkbox"
-                        class="h-4 w-4 accent-[#18181b] dark:accent-[#ededed]"
+                        class="h-4 w-4"
                       />
                       <span class="w-[64px]">启用</span>
                     </label>
                     <span class="text-[#52525b] dark:text-[#a1a1a1]">每天</span>
-                    <input v-model="form.autoBackupTime" type="time" class="ws-time-input" aria-label="自动备份时间" />
+                    <TimeInput v-model="form.autoBackupTime" class="h-8 w-[92px] shrink-0" aria-label="自动备份时间" />
                     <span class="text-[#52525b] dark:text-[#a1a1a1]">执行，保留最近</span>
                     <input
                       type="number"

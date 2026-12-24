@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { ApiDocField, ApiFormField, SelectedFormFile } from './types'
+import Checkbox from '../../shared/components/ui/Checkbox.vue'
 
 const props = withDefaults(defineProps<{
   modelValue: ApiFormField[]
@@ -189,9 +190,8 @@ function onFilePicked(event: Event): void {
               isInvalid(row) ? 'bg-[#dc2626]/[0.05]' : ''
             ]"
           >
-            <input
-              type="checkbox"
-              class="ws-kv-check h-3.5 w-3.5 accent-[#18181b] dark:accent-[#ededed]"
+            <Checkbox
+              class="ws-kv-check h-3.5 w-3.5"
               :checked="row.enabled"
               :disabled="isBlank(row)"
               :aria-label="`启用表单字段 ${index + 1}`"

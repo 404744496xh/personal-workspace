@@ -1247,6 +1247,8 @@ async def import_swagger(
     skipped = 0
     created_names: list[str] = []
     updated_names: list[str] = []
+    removed_names: list[str] = []
+    seen_keys = {op.source_key for op in operations}
     for op in operations:
         row = existing_by_key.get(op.source_key)
         if row is not None:
@@ -1307,6 +1309,13 @@ async def import_swagger(
         existing_by_key[op.source_key] = new_row
         created += 1
         created_names.append(new_row.name)
+    if payload.sync:
+        # 同步以文档为准：清理文档中已删除的 Swagger 导入记录，手动创建的请求不在此列
+        for row in existing:
+            if row.source_key in seen_keys:
+                continue
+            removed_names.append(row.name)
+            await session.delete(row)
     await session.commit()
     return SwaggerImportResponse(
         source_url=source_url,
@@ -1314,6 +1323,8 @@ async def import_swagger(
         created=created,
         updated=updated,
         skipped=skipped,
+        removed=len(removed_names),
+        removed_names=removed_names,
         created_names=created_names,
         updated_names=updated_names,
     )
