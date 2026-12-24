@@ -120,6 +120,24 @@ watch(projectFilter, (value) => {
     // 隐私模式可能拒绝写入；仅影响下次进入时的记忆
   }
 })
+const METHOD_FILTER_KEY = 'workspace:api-method-filter'
+function readMethodFilter(): string {
+  try {
+    const raw = localStorage.getItem(METHOD_FILTER_KEY) ?? ''
+    return (API_METHODS as string[]).includes(raw) ? raw : ''
+  } catch {
+    return ''
+  }
+}
+const methodFilter = ref(readMethodFilter())
+watch(methodFilter, (value) => {
+  try {
+    if (value) localStorage.setItem(METHOD_FILTER_KEY, value)
+    else localStorage.removeItem(METHOD_FILTER_KEY)
+  } catch {
+    // 隐私模式可能拒绝写入；仅影响下次进入时的记忆
+  }
+})
 const loading = ref(!cachedApis && !cachedProjects)
 const error = ref('')
 const { toast, show } = useToast()
@@ -754,6 +772,7 @@ const filteredRequests = computed(() => {
       } else if (projectFilter.value && itemProject !== projectFilter.value) {
         return false
       }
+      if (methodFilter.value && item.method !== methodFilter.value) return false
       if (!needle) return true
       return [
         item.title,
@@ -2030,6 +2049,7 @@ async function onSwaggerImported(result: SwaggerImportResult, importedProject: s
   swaggerOpen.value = false
   applySyncMarks(result, importedProject)
   projectFilter.value = importedProject
+  methodFilter.value = ''
   keyword.value = ''
   await load({ silent: true })
   // 同步后有更新 / 新增的分组自动展开，避免折叠状态下看不到标记接口
@@ -2297,8 +2317,8 @@ onUnmounted(() => {
 
         <div class="mt-2.5 flex flex-col gap-2">
           <Input v-model="keyword" placeholder="搜索名称、URL、分组或项目" aria-label="搜索 API 请求" />
-          <div class="flex items-center gap-1.5">
-            <div class="min-w-0" :style="{ flex: '1.2 1 0%' }">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <div class="min-w-[104px] flex-1">
               <Select
                 v-model="projectFilter"
                 class="w-full pl-2.5 pr-7 text-[12px]"
@@ -2309,8 +2329,20 @@ onUnmounted(() => {
                 <option v-for="item in projects" :key="item.name" :value="item.name">{{ item.title }}</option>
               </Select>
             </div>
-            <button
+            <Select
               v-if="sidebarTab === 'requests'"
+              v-model="methodFilter"
+              class="w-[96px] shrink-0 pl-2.5 pr-7 text-[12px]"
+              aria-label="按请求方法筛选"
+            >
+              <option value="">全部方法</option>
+              <option v-for="item in API_METHODS" :key="item" :value="item">{{ item }}</option>
+            </Select>
+            <div
+              v-if="sidebarTab === 'requests'"
+              class="ml-auto flex shrink-0 items-center gap-1.5"
+            >
+            <button
               type="button"
               class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors"
               :class="sortMode === 'recent'
@@ -2326,7 +2358,6 @@ onUnmounted(() => {
               </svg>
             </button>
             <button
-              v-if="sidebarTab === 'requests'"
               type="button"
               class="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-black/[0.08] bg-white px-2.5 text-[12px] font-medium text-[#52525b] transition-colors hover:bg-black/[0.03] hover:text-[#18181b] dark:border-white/10 dark:bg-white/[0.06] dark:text-[#a1a1a1] dark:hover:bg-white/[0.1] dark:hover:text-[#ededed]"
               :aria-label="viewMode === 'flat' ? '切换为分类视图' : '切换为列表视图'"
@@ -2345,6 +2376,7 @@ onUnmounted(() => {
               </svg>
               <span>{{ viewMode === 'flat' ? '分类' : '列表' }}</span>
             </button>
+            </div>
             <div
               v-if="sidebarTab === 'history'"
               ref="statusBoxRef"
