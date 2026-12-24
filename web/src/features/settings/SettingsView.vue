@@ -94,7 +94,7 @@ function isCategory(value?: string): value is Category {
 }
 
 const BASE_CATEGORIES: { key: Category; label: string; keywords: string }[] = [
-  { key: 'guide', label: '使用手册', keywords: '使用手册 使用说明 帮助 指南 教程 怎么用 上手 操作 API 调试 鉴权 认证 Bearer Basic API Key 自动获取 Token 刷新 登录 环境变量 请求 响应 Swagger cURL FormData 项目 待办 文档 图 报告 备份 保险箱 Skill MCP 工具箱 快捷键' },
+  { key: 'guide', label: '使用手册', keywords: '使用手册 使用说明 帮助 指南 教程 怎么用 上手 操作 概览 日历 趋势 统计 进行中 到期 待办 项目 环境 鉴权 认证 笔记 学习笔记 文件夹 本地 导入 导出 API 调试 Bearer Basic API Key 自动获取 Token 刷新 登录 环境变量 请求 响应 Swagger cURL FormData 文档 图 模板 大纲 报告 备份 保险箱 Skill MCP 工具箱 快捷键' },
   { key: 'nav', label: '导航', keywords: '导航 侧栏 侧边栏 排序 顺序 隐藏 显示 模块 菜单 待办 项目 笔记 命令 API 工具箱 文档 报告' },
   { key: 'projectCard', label: '项目卡片', keywords: '项目 卡片 按钮 操作 快捷 待办 文档 命令 AGENTS Wiki Git 历史 删除 排序 显示 隐藏' },
   { key: 'shortcuts', label: '快捷键', keywords: '快捷键 折叠 新建待办 搜索 键盘 切换模块 z+d+v n+t s+s' },
@@ -607,7 +607,7 @@ onUnmounted(() => {
   >
     <div
       class="ws-modal flex h-[min(88dvh,760px)] max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-xl border border-black/[0.10] bg-white shadow-[0_24px_80px_rgba(0,0,0,0.22)] dark:border-white/10 dark:bg-[#111111]"
-      :class="selected === 'skills' && !keyword ? 'max-w-[1180px]' : 'max-w-[980px]'"
+      :class="(selected === 'skills' || selected === 'guide') && !keyword ? 'max-w-[1180px]' : 'max-w-[980px]'"
       role="dialog"
       aria-modal="true"
       aria-label="设置"
@@ -722,7 +722,7 @@ onUnmounted(() => {
           <template v-else>
             <template v-for="key in filtered" :key="key">
               <section v-if="key === 'guide'" class="mb-4">
-                <UsageGuide :query="keyword" />
+                <UsageGuide :query="keyword" @clear-query="keyword = ''" />
               </section>
 
               <section v-else-if="key === 'nav'" class="mb-6">
