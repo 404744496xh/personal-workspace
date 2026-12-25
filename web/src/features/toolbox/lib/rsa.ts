@@ -1,5 +1,6 @@
 export type RsaKeySize = 2048 | 3072 | 4096
-export type RsaKeyFormat = 'pkcs8' | 'pkcs1'
+export type RsaPrivateFormat = 'pkcs8' | 'pkcs1'
+export type RsaPublicFormat = 'spki' | 'pkcs1'
 
 export interface RsaKeyMaterial {
   publicKeySpki: Uint8Array
@@ -114,15 +115,16 @@ export async function generateRsaKeyMaterial(size: RsaKeySize): Promise<RsaKeyMa
   }
 }
 
-export function formatRsaKeyPair(material: RsaKeyMaterial, format: RsaKeyFormat): RsaKeyPair {
-  if (format === 'pkcs1') {
-    return {
-      publicKey: derToPem(spkiToPkcs1(material.publicKeySpki), 'RSA PUBLIC KEY'),
-      privateKey: derToPem(pkcs8ToPkcs1(material.privateKeyPkcs8), 'RSA PRIVATE KEY')
-    }
-  }
-  return {
-    publicKey: derToPem(material.publicKeySpki, 'PUBLIC KEY'),
-    privateKey: derToPem(material.privateKeyPkcs8, 'PRIVATE KEY')
-  }
+export function formatRsaKeyPair(
+  material: RsaKeyMaterial,
+  privateFormat: RsaPrivateFormat,
+  publicFormat: RsaPublicFormat
+): RsaKeyPair {
+  const publicKey = publicFormat === 'pkcs1'
+    ? derToPem(spkiToPkcs1(material.publicKeySpki), 'RSA PUBLIC KEY')
+    : derToPem(material.publicKeySpki, 'PUBLIC KEY')
+  const privateKey = privateFormat === 'pkcs1'
+    ? derToPem(pkcs8ToPkcs1(material.privateKeyPkcs8), 'RSA PRIVATE KEY')
+    : derToPem(material.privateKeyPkcs8, 'PRIVATE KEY')
+  return { publicKey, privateKey }
 }
