@@ -514,6 +514,23 @@ async def test_inventory_prompt_includes_source_excerpts(tmp_path):
     assert "line1" in prompt
 
 
+async def test_inventory_prompt_includes_symbol_outline(tmp_path):
+    snapshot = make_snapshot(tmp_path)
+    snapshot.outlines = {"app.py": "L7 class QYSViewSet(viewsets.ModelViewSet):"}
+    captured: list[list[dict[str, str]]] = []
+
+    class CaptureAi:
+        async def chat(self, messages, temperature=0):  # noqa: ARG002
+            captured.append(messages)
+            return "{}"
+
+    await repo_wiki._inventory(CaptureAi(), snapshot)
+
+    prompt = captured[0][1]["content"]
+    assert "文件结构摘要" in prompt
+    assert "QYSViewSet" in prompt
+
+
 async def test_inventory_and_page_prompts_include_workspace_context(tmp_path):
     snapshot = make_snapshot(tmp_path)
     captured: list[list[dict[str, str]]] = []

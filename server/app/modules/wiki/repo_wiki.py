@@ -205,12 +205,20 @@ async def _inventory(
     )
     ops = repo_scan.ops_excerpts(snapshot.excerpts)
     general = {path: text for path, text in snapshot.excerpts.items() if path not in ops}
-    ops_context = repo_scan.context_text(ops, 110_000)
-    general_context = repo_scan.context_text(general, 45_000)
+    ops_context = repo_scan.context_text(ops, 120_000)
+    general_context = repo_scan.context_text(general, 70_000)
+    outline_context = repo_scan.outlines_text(snapshot.outlines, 60_000)
+    outlines_block = (
+        f"文件结构摘要（类、函数、路由动作，预算有限时用来补全业务域与流程）：\n"
+        f"{outline_context}\n\n"
+        if outline_context
+        else ""
+    )
     user = (
         f"技术栈线索：{', '.join(snapshot.stack_hints) or '未知'}\n"
         f"{background}"
         f"仓库文件（前 400 个）：\n{repo_scan.tree_text(snapshot.files)}\n\n"
+        f"{outlines_block}"
         f"定时任务/通知/调度相关关键文件源码（必须从中读取真实时间、触发条件、失败与幂等处理）：\n{ops_context}\n\n"
         f"其他关键文件源码：\n{general_context}\n"
     )
@@ -330,6 +338,27 @@ def _plan(
     ]
 
     domains = [item for item in inventory.get("domains") or [] if isinstance(item, dict)]
+    domains_by_name = {
+        str(item.get("name") or "").strip(): item
+        for item in domains
+        if str(item.get("name") or "").strip()
+    }
+
+    def domain_file_map(names: set[str]) -> dict[str, str]:
+        paths: list[str] = []
+        for name in names:
+            domain = domains_by_name.get(name)
+            if domain is None:
+                continue
+            paths.extend(
+                str(path).strip()
+                for path in (domain.get("paths") or [])
+                if str(path).strip()
+            )
+        if not paths:
+            return snapshot.excerpts
+        return _domain_files(snapshot, paths) or snapshot.excerpts
+
     inventory_names = {
         str(item.get("name") or "").strip()
         for item in domains
@@ -423,6 +452,15 @@ def _plan(
                     if text and text not in links:
                         links.append(text)
         links = links[:8]
+        flow_domains = {
+            str(value).strip()
+            for value in [
+                *(flow.get("domains") or []),
+                flow.get("domain") or "",
+                flow_module or "",
+            ]
+            if str(value).strip()
+        }
         scope_text = (
             "流程范围：整体流程——必须画出共享主干，并把主对象的全部变体（见 variants）"
             "用分叉边分别画出特有环节后在共同结果汇合，禁止只画其中一种变体。"
@@ -451,7 +489,7 @@ def _plan(
                     "主干之外，通知/提醒、关联的审批/结算/评价/回执环节、异常/取消/退回、结果结算都要有节点或分支边，"
                     "不得只画管理端创建/发布/结束或漏掉可选环节；卡片写清规则、触发条件与异常处理。"
                 ),
-                files=snapshot.excerpts,
+                files=domain_file_map(flow_domains),
             )
         )
 
@@ -474,7 +512,7 @@ def _plan(
                     "并体现多个关联状态字段（如 审批状态 / 支付状态 / 完成状态）；"
                     "卡片写清状态变化的时间条件与状态联动规则。"
                 ),
-                files=snapshot.excerpts,
+                files=domain_file_map({machine_module} if machine_module else set()),
             )
         )
 
@@ -502,7 +540,7 @@ def _plan(
                     "只有源码片段确实没有的才写「未确认」。表格前后留空行，单元格内不要换行。"
                     f"资料（与源码冲突时以源码为准）：{payload}。"
                 ),
-                files={**repo_scan.ops_excerpts(snapshot.excerpts), **snapshot.excerpts},
+                files=repo_scan.ops_excerpts(snapshot.excerpts) or snapshot.excerpts,
                 format="doc",
             )
         )
@@ -517,7 +555,18 @@ def _page_user_prompt(
 ) -> str:
     inventory_text = json.dumps(inventory, ensure_ascii=False)[:20000]
     counted = {path: snapshot.excerpts[path] for path in spec.files if path in snapshot.excerpts}
-    context_limit = 110_000 if spec.slug == "doc-ops" else 40_000
+    outline_source = {
+        path: snapshot.outlines[path] for path in spec.files if path in snapshot.outlines
+    }
+    if not outline_source:
+        outline_source = snapshot.outlines
+    outline_context = repo_scan.outlines_text(outline_source, 45_000)
+    outline_block = (
+        f"文件结构摘要（类、函数、路由动作）：\n{outline_context}\n\n"
+        if outline_context
+        else ""
+    )
+    context_limit = 130_000 if spec.slug == "doc-ops" else 120_000
     context = repo_scan.context_text(counted, context_limit)
     background = (
         f"工作台业务背景（辅助参考，与源码冲突时以源码为准）：\n{workspace_context}\n"
@@ -529,6 +578,7 @@ def _page_user_prompt(
         f"{background}"
         f"模块清单：{inventory_text}\n"
         f"页面要求：{spec.instruction}\n\n"
+        f"{outline_block}"
         f"可用文件（行号范围以片段中的行号为准）：\n{_files_with_counts(snapshot, counted)}\n\n"
         f"源码片段：\n{context}\n"
     )

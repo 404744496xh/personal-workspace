@@ -15,9 +15,18 @@ from app.core.config import get_settings
 from app.shared.executables import find_executable
 
 MAX_FILES = 4000
-MAX_FILE_BYTES = 120_000
+# 只读文本源码；超大源码文件仍按窗口摘录，不能因为体积被整文件丢弃
+MAX_FILE_BYTES = 2_000_000
 MAX_LINE_CHARS = 400
-DEFAULT_LINES = 320
+DEFAULT_LINES = 650
+MAX_EXCERPT_CHARS = 36_000
+HEAD_LINES = 50
+TAIL_LINES = 60
+CLASS_BLOCK_LINES = 14
+CLASS_BLOCK_LINES_MODEL = 22
+ACTION_BLOCK_LINES = 4
+DEF_BLOCK_LINES = 8
+MAX_OUTLINE_LINES = 120
 IGNORE_DIRS = {
     ".git",
     ".hg",
@@ -62,10 +71,16 @@ ENTRY_NAMES = {
     "Program.cs", "main.go", "main.rs", "Application.java",
 }
 ROUTE_HINTS = ("route", "routes", "router", "controller", "controllers", "api", "endpoint", "endpoints", "urls", "views")
-MODEL_HINTS = ("model", "models", "schema", "schemas", "entity", "entities", "domain", "migration", "migrations", "choices", "status")
+MODEL_HINTS = (
+    "model", "models", "schema", "schemas", "serializer", "serializers",
+    "entity", "entities", "domain", "choices", "status",
+)
 JOB_HINTS = ("task", "tasks", "reminder", "reminders", "signal", "signals", "celery", "schedule", "scheduler", "jobs", "worker")
 NOTIFY_HINTS = ("notify", "notification", "message", "wechat", "wecom", "mail", "sms", "push")
 CONFIG_HINTS = ("config", "settings", "dockerfile", "docker-compose", "compose", "nginx", "deploy", "ci", "env.example")
+SERVICE_HINTS = ("service", "services", "tools", "utils", "helper", "helpers", "report", "reports", "import", "export", "swagger")
+LOW_VALUE_NAMES = {"__init__.py", "apps.py", "admin.py", "conftest.py"}
+TEST_PATH_RE = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)tests?\.py$|\.(test|spec)\.[jt]sx?$")
 
 
 @dataclass
@@ -76,6 +91,8 @@ class RepoSnapshot:
     dirty: bool = False
     files: list[str] = field(default_factory=list)
     excerpts: dict[str, str] = field(default_factory=dict)
+    # 每个源码文件的类/函数/路由动作索引，预算不够看全文时用于业务域识别
+    outlines: dict[str, str] = field(default_factory=dict)
     stack_hints: list[str] = field(default_factory=list)
 
     @property
@@ -256,45 +273,221 @@ def _score(rel: str) -> int:
         score += 65
     if any(hint in path for hint in CONFIG_HINTS):
         score += 55
+    if any(hint in path for hint in SERVICE_HINTS):
+        score += 45
     if name.startswith("readme") or name == "agents.md":
         score += 40
-    if "/test" in path or path.startswith("test") or "/spec" in path:
+    if is_low_value(rel):
         score -= 30
-    # 迁移文件常带 jobs/config 等词但主要是历史 DDL，别挤掉真正的任务/模型/路由文件
-    if "/migrations/" in path or path.startswith("migrations/"):
-        score -= 80
     if name in OPS_FILE_NAMES:
         score += 80
     if "settings/" in path or name in {"settings.py", "base.py"}:
         score += 70
     if name == "models.py":
         score += 40
-    # 顶层文件优先于深层文件
-    score -= min(rel.count("/"), 6) * 2
+    # 顶层文件优先于深层文件；深度惩罚不能把 serializers/urls/utils 压成负分
+    score -= min(rel.count("/"), 4)
     return score
 
 
-def _read_excerpt(root: Path, rel: str, limit: int = DEFAULT_LINES) -> str | None:
+def is_low_value(rel: str) -> bool:
+    """测试、迁移和框架声明文件对业务理解价值低，不占摘录预算。"""
+    low = rel.lower()
+    name = Path(low).name
+    if name in LOW_VALUE_NAMES:
+        return True
+    if "/migrations/" in low or low.startswith("migrations/"):
+        return True
+    return bool(TEST_PATH_RE.search(low))
+
+
+def _read_lines(root: Path, rel: str, max_bytes: int = MAX_FILE_BYTES) -> list[str] | None:
     full = root / rel
     try:
-        if full.stat().st_size > MAX_FILE_BYTES:
+        if full.stat().st_size > max_bytes:
             return None
         data = full.read_bytes()
     except OSError:
         return None
     if b"\x00" in data[:4096]:
         return None
-    text = data.decode("utf-8", errors="replace")
-    lines = text.splitlines()[:limit]
+    return data.decode("utf-8", errors="replace").splitlines()
+
+
+PY_CLASS_RE = re.compile(r"^class\s+(\w+)")
+PY_TOP_DEF_RE = re.compile(r"^(?:async\s+)?def\s+(\w+)")
+PY_METHOD_RE = re.compile(r"^\s+(?:async\s+)?def\s+(\w+)")
+PY_ACTION_RE = re.compile(r"^\s+@action\(")
+PY_TASK_DECORATOR_RE = re.compile(r"^@(?:shared_task|receiver|celery_task)\b")
+GENERIC_DEF_RE = re.compile(
+    r"^(?:export\s+)?(?:default\s+)?(?:async\s+)?"
+    r"(?:function|class|interface|type|enum)\s+\w+"
+    r"|^(?:export\s+)?(?:const|let|var)\s+[A-Za-z_]\w*\s*="
+)
+PY_CHOICES_HINTS = ("CHOICES", "choices=", "help_text", "verbose_name")
+MODEL_BLOCK_NAMES = {"models.py", "serializers.py"}
+
+
+def _merge_ranges(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(ranges):
+        if start > end:
+            continue
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _range_lines(ranges: list[tuple[int, int]]) -> int:
+    return sum(end - start + 1 for start, end in ranges)
+
+
+def _class_block_len(lines: list[str], index: int) -> int:
+    limit = min(len(lines), index + 60)
+    sample = "\n".join(lines[index:limit])
+    if any(hint in sample for hint in PY_CHOICES_HINTS):
+        return CLASS_BLOCK_LINES_MODEL
+    return CLASS_BLOCK_LINES
+
+
+def _select_excerpt_ranges(lines: list[str], limit: int) -> list[tuple[int, int]]:
+    """大文件不只取开头：保留头尾，并抽所有类定义、路由动作与顶层函数。"""
+    total = len(lines)
+    if total <= limit:
+        return [(0, total - 1)]
+    blocks: list[list[tuple[int, int]]] = [[], [], [], []]
+    # 优先级：类块（含字段/choices）→ 路由动作/定时任务 → 头尾 → 顶层函数
+    for index, line in enumerate(lines):
+        if PY_CLASS_RE.match(line):
+            size = _class_block_len(lines, index)
+            blocks[0].append((index, min(total - 1, index + size - 1)))
+        elif PY_ACTION_RE.match(line):
+            blocks[1].append((index, min(total - 1, index + ACTION_BLOCK_LINES - 1)))
+        elif PY_TASK_DECORATOR_RE.match(line):
+            blocks[1].append((index, min(total - 1, index + DEF_BLOCK_LINES - 1)))
+        elif PY_TOP_DEF_RE.match(line):
+            start = index - 1 if index > 0 and lines[index - 1].startswith("@") else index
+            blocks[3].append((start, min(total - 1, index + DEF_BLOCK_LINES - 1)))
+        elif GENERIC_DEF_RE.match(line):
+            blocks[0].append((index, min(total - 1, index + 10)))
+    blocks[2].append((0, min(total - 1, HEAD_LINES - 1)))
+    blocks[2].append((max(0, total - TAIL_LINES), total - 1))
+
+    selected: list[tuple[int, int]] = []
+    used = 0
+    for group in blocks:
+        for start, end in group:
+            trial = _merge_ranges([*selected, (start, end)])
+            count = _range_lines(trial)
+            if count <= limit:
+                selected = trial
+                used = count
+            elif selected:
+                # 块放不下时截短到剩余额度，至少保留定义头几行
+                remain = limit - used
+                if remain >= 4:
+                    selected = _merge_ranges(
+                        [*selected, (start, min(end, start + remain - 1))]
+                    )
+                    used = _range_lines(selected)
+    return _merge_ranges(selected)
+
+
+def _build_excerpt(rel: str, lines: list[str], limit: int = DEFAULT_LINES) -> str | None:
     if not lines:
         return None
-    numbered = "\n".join(
-        f"{index + 1:>5}| {line[:MAX_LINE_CHARS]}" for index, line in enumerate(lines)
-    )
-    return numbered
+    ranges = _select_excerpt_ranges(lines, limit)
+    parts: list[str] = []
+    last_end = -1
+    for start, end in ranges:
+        if last_end >= 0 and start > last_end + 1:
+            parts.append("     ⋮")
+        for index in range(start, end + 1):
+            text = lines[index][:MAX_LINE_CHARS]
+            parts.append(f"{index + 1:>5}| {text}")
+        last_end = end
+    excerpt = "\n".join(parts)
+    if len(excerpt) > MAX_EXCERPT_CHARS:
+        head = int(MAX_EXCERPT_CHARS * 0.6)
+        tail = MAX_EXCERPT_CHARS - head - 16
+        excerpt = excerpt[:head] + "\n     ⋮（已截断）\n" + excerpt[-tail:]
+    return excerpt
 
 
-def collect(root: Path, budget_chars: int = 260_000) -> RepoSnapshot:
+def _doc_line(lines: list[str], index: int, lookahead: int = 3) -> str:
+    for offset in range(1, lookahead + 1):
+        if index + offset >= len(lines):
+            return ""
+        text = lines[index + offset].strip()
+        if not text:
+            continue
+        if text.startswith(('"""', "'''")):
+            return text.strip("\"'").strip()[:120]
+        if text.startswith(("r\"\"\"", "r'''")):
+            return text[1:].strip("\"'").strip()[:120]
+        return ""
+    return ""
+
+
+def _build_outline(rel: str, lines: list[str]) -> str:
+    """紧凑符号索引：给预算有限的规划阶段看每个文件有哪些类、函数、接口动作。"""
+    if not rel.lower().endswith(".py"):
+        return ""
+    rows: list[str] = []
+    for raw in lines[:20]:
+        text = raw.strip()
+        if text.startswith(('"""', "'''")):
+            doc = text.strip("\"'").strip()
+            if doc:
+                rows.append(f'module: {doc[:120]}')
+            break
+        if text and not text.startswith(("#", "from ", "import ")):
+            break
+    for index, line in enumerate(lines):
+        line_no = index + 1
+        class_match = PY_CLASS_RE.match(line)
+        if class_match:
+            doc = _doc_line(lines, index)
+            header = line.strip()[:120]
+            rows.append(f"L{line_no} {header}" + (f" // {doc}" if doc else ""))
+            continue
+        def_match = PY_TOP_DEF_RE.match(line)
+        if def_match:
+            doc = _doc_line(lines, index)
+            task = ""
+            if index > 0 and PY_TASK_DECORATOR_RE.match(lines[index - 1]):
+                name_match = re.search(r"name=['\"]([^'\"]+)", lines[index - 1])
+                task = f" [{name_match.group(1)}]" if name_match else " [task]"
+            label = line.strip()[:100]
+            rows.append(f"L{line_no} {label}{task}" + (f" // {doc}" if doc else ""))
+            continue
+        action_match = PY_ACTION_RE.match(line)
+        if action_match:
+            url_path = re.search(r"url_path=['\"]([^'\"]+)", line)
+            next_def = lines[index + 1].strip() if index + 1 < len(lines) else ""
+            label = f"@action {url_path.group(1)}" if url_path else "@action"
+            if next_def.startswith("def ") or next_def.startswith("async def "):
+                label += f" -> {next_def[:60]}"
+            rows.append(f"L{line_no} {label}")
+            continue
+        if line.startswith("router.register("):
+            rows.append(f"L{line_no} {line.strip()[:120]}")
+        if len(rows) >= MAX_OUTLINE_LINES:
+            rows.append("…")
+            break
+    return "\n".join(rows)
+
+
+def _read_excerpt(root: Path, rel: str, limit: int = DEFAULT_LINES) -> str | None:
+    lines = _read_lines(root, rel)
+    if lines is None:
+        return None
+    return _build_excerpt(rel, lines, limit)
+
+
+def collect(root: Path, budget_chars: int = 1_100_000) -> RepoSnapshot:
     files = list_files(root)
     snapshot = RepoSnapshot(
         root=root,
@@ -303,13 +496,26 @@ def collect(root: Path, budget_chars: int = 260_000) -> RepoSnapshot:
         dirty=bool(_git(root, "status", "--short")),
         files=files,
     )
-    ranked = sorted(files, key=lambda item: (-_score(item), item))
+    candidates = [
+        rel
+        for rel in files
+        if not _is_ignored(rel) and not is_low_value(rel)
+    ]
+    ranked = sorted(candidates, key=lambda item: (-_score(item), item))
     used = 0
     for rel in ranked:
+        lines = _read_lines(root, rel)
+        if lines is None:
+            continue
+        outline = _build_outline(rel, lines)
+        if outline:
+            snapshot.outlines[rel] = outline
         if used >= budget_chars:
-            break
-        excerpt = _read_excerpt(root, rel)
+            continue
+        excerpt = _build_excerpt(rel, lines)
         if not excerpt:
+            continue
+        if used + len(excerpt) > budget_chars and snapshot.excerpts:
             continue
         snapshot.excerpts[rel] = excerpt
         used += len(excerpt)
@@ -380,7 +586,7 @@ def files_under(snapshot: RepoSnapshot, prefixes: list[str], limit: int = 24) ->
         low = rel.lower()
         if normalized and not any(low == prefix or low.startswith(prefix + "/") for prefix in normalized):
             continue
-        if _score(rel) < 0:
+        if is_low_value(rel):
             continue
         picked[rel] = excerpt
         if len(picked) >= limit:
@@ -394,15 +600,59 @@ def tree_text(files: list[str], limit: int = 400) -> str:
     return "\n".join(lines)
 
 
+def _allocate_budget(lengths: list[int], budget_chars: int, overhead: int) -> list[int]:
+    """按「水桶接水」公平分配：小文件全给，大文件平分剩余预算，避免后面的文件被挤没。"""
+    total = sum(length + overhead for length in lengths)
+    if total <= budget_chars:
+        return list(lengths)
+    low, high = 0, max(lengths, default=0)
+    while low < high:
+        mid = (low + high + 1) // 2
+        used = sum(min(length, mid) + overhead for length in lengths)
+        if used <= budget_chars:
+            low = mid
+        else:
+            high = mid - 1
+    return [min(length, low) for length in lengths]
+
+
+def _trim_middle(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    if limit < 80:
+        return text[:limit]
+    head = int(limit * 0.6)
+    tail = limit - head - 16
+    return text[:head] + "\n     ⋮（截断）\n" + text[-tail:]
+
+
 def context_text(excerpts: dict[str, str], budget_chars: int = 45_000) -> str:
+    items = [(rel, excerpt) for rel, excerpt in excerpts.items() if excerpt]
+    if not items:
+        return ""
+    overhead = 12
+    lengths = [len(excerpt) for _, excerpt in items]
+    limits = _allocate_budget(lengths, budget_chars, overhead)
     chunks: list[str] = []
-    used = 0
-    for rel, excerpt in excerpts.items():
-        block = f"### {rel}\n{excerpt}\n"
-        if used + len(block) > budget_chars:
-            break
-        chunks.append(block)
-        used += len(block)
+    for (rel, excerpt), limit in zip(items, limits, strict=True):
+        if limit <= 0:
+            continue
+        chunks.append(f"### {rel}\n{_trim_middle(excerpt, limit)}\n")
+    return "\n".join(chunks)
+
+
+def outlines_text(outlines: dict[str, str], budget_chars: int = 80_000) -> str:
+    items = [(rel, outline) for rel, outline in outlines.items() if outline]
+    if not items:
+        return ""
+    overhead = 12
+    lengths = [len(outline) for _, outline in items]
+    limits = _allocate_budget(lengths, budget_chars, overhead)
+    chunks: list[str] = []
+    for (rel, outline), limit in zip(items, limits, strict=True):
+        if limit <= 0:
+            continue
+        chunks.append(f"### {rel}\n{_trim_middle(outline, limit)}\n")
     return "\n".join(chunks)
 
 
