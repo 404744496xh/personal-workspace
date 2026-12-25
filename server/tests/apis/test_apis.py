@@ -183,6 +183,7 @@ async def test_api_request_crud_and_filters(client):
         {"key": "debug", "value": "1", "enabled": False, "description": ""},
     ]
     assert body["updatedAt"].endswith("Z")
+    assert body["sourceOrder"] is None
     name = body["name"]
 
     listed = (await client.get(f"{PREFIX}/apis")).json()
@@ -784,6 +785,7 @@ async def test_swagger_import_and_sync(client):
     get_item = next(item for item in listed if item["method"] == "GET")
     post_item = next(item for item in listed if item["method"] == "POST")
     get_detail = (await client.get(f"{PREFIX}/apis/{get_item['name']}")).json()
+    assert get_detail["sourceOrder"] == 0
     assert get_detail["url"] == "/api/v1/users/{id}"
     assert get_detail["auth"]["type"] == "environment"
     assert get_detail["params"] == [
@@ -831,6 +833,7 @@ async def test_swagger_import_and_sync(client):
     assert response_name_field["required"] is True
     assert response_name_field["description"] == "用户名"
     post_detail = (await client.get(f"{PREFIX}/apis/{post_item['name']}")).json()
+    assert post_detail["sourceOrder"] == 1
     assert post_detail["url"] == "/api/v1/users"
     assert post_detail["bodyType"] == "json"
     assert json.loads(post_detail["body"]) == {
@@ -992,6 +995,69 @@ async def test_swagger_import_and_sync(client):
         await client.get(f"{PREFIX}/apis", params={"project": project_name})
     ).json()
     assert {item["name"] for item in after_remove} == {get_item["name"], manual_name}
+
+
+async def test_swagger_import_source_order(client):
+    project = (await client.post(f"{PREFIX}/projects", json={"title": "顺序项目"})).json()
+    project_name = project["name"]
+
+    def path_item(summary: str) -> dict:
+        return {"get": {"summary": summary, "responses": {"200": {"description": "ok"}}}}
+
+    doc = {
+        "openapi": "3.0.0",
+        "paths": {
+            "/first": path_item("第一个"),
+            "/second": path_item("第二个"),
+            "/third": path_item("第三个"),
+        },
+    }
+    first_import = await client.post(
+        f"{PREFIX}/apis/swagger/import",
+        json={"project": project_name, "content": json.dumps(doc), "sync": True},
+    )
+    assert first_import.status_code == 200
+    listed = (await client.get(f"{PREFIX}/apis", params={"project": project_name})).json()
+    assert {item["title"]: item["sourceOrder"] for item in listed} == {
+        "第一个": 0,
+        "第二个": 1,
+        "第三个": 2,
+    }
+
+    reordered = {
+        "openapi": "3.0.0",
+        "paths": {
+            "/third": path_item("第三个"),
+            "/first": path_item("第一个"),
+            "/second": path_item("第二个"),
+        },
+    }
+    synced = await client.post(
+        f"{PREFIX}/apis/swagger/import",
+        json={"project": project_name, "content": json.dumps(reordered), "sync": False},
+    )
+    assert synced.status_code == 200
+    still = (await client.get(f"{PREFIX}/apis", params={"project": project_name})).json()
+    assert {item["title"]: item["sourceOrder"] for item in still} == {
+        "第一个": 0,
+        "第二个": 1,
+        "第三个": 2,
+    }
+
+    synced = await client.post(
+        f"{PREFIX}/apis/swagger/import",
+        json={"project": project_name, "content": json.dumps(reordered), "sync": True},
+    )
+    assert synced.status_code == 200
+    assert synced.json()["updated"] == 0
+    assert synced.json()["created"] == 0
+    assert synced.json()["skipped"] == 3
+    updated = (await client.get(f"{PREFIX}/apis", params={"project": project_name})).json()
+    assert {item["title"]: item["sourceOrder"] for item in updated} == {
+        "第三个": 0,
+        "第一个": 1,
+        "第二个": 2,
+    }
 
 
 async def test_swagger_import_validation_and_swagger2(client, echo_server):

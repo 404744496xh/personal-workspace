@@ -37,7 +37,7 @@ async def list_api_requests(
     owner: str = Depends(current_owner),
     session: AsyncSession = Depends(get_session),
 ) -> list[ApiRequestSummaryView]:
-    """返回当前用户保存的 API 请求摘要（含 `groupName` / `environment` / `source`，不含参数 / 请求体 / 文档），按更新时间倒序；`keyword` 匹配标题、URL 与分组，`project` 按关联项目过滤。"""
+    """返回当前用户保存的 API 请求摘要（含 `groupName` / `environment` / `source` / `sourceOrder`，不含参数 / 请求体 / 文档），按更新时间倒序；`keyword` 匹配标题、URL 与分组，`project` 按关联项目过滤。"""
     rows = await apis.list_api_requests(
         session,
         owner,

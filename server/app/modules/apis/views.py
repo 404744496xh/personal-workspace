@@ -24,6 +24,7 @@ def api_request_summary_view(row: ApiRequest) -> ApiRequestSummaryView:
         url=row.url or "",
         environment=row.environment,
         source=row.source or "MANUAL",
+        source_order=row.source_order,
         updated_at=isoformat(row.updated_at) or "",
     )
 
@@ -38,6 +39,7 @@ def api_request_view(row: ApiRequest) -> ApiRequestView:
         url=row.url or "",
         environment=row.environment,
         source=row.source or "MANUAL",
+        source_order=row.source_order,
         params=list(row.params or []),
         headers=list(row.headers or []),
         body_type=row.body_type or "none",

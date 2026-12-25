@@ -165,6 +165,9 @@ class ApiRequestSummaryView(ApiModel):
     url: str = Field(description="请求 URL（可含 {{baseUrl}} / {{变量}}）")
     environment: str | None = Field(default=None, description="默认使用的项目环境名称")
     source: str = Field(default="MANUAL", description="来源：MANUAL 手动创建 / SWAGGER 导入")
+    source_order: int | None = Field(
+        default=None, description="Swagger 文档中的接口顺序（从 0 开始；手动创建为空）"
+    )
     updated_at: str = Field(description="最近更新时间（ISO 8601）")
 
 

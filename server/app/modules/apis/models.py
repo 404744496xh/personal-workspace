@@ -31,6 +31,8 @@ class ApiRequest(Base):
     # MANUAL = 手动创建；SWAGGER = 从 Swagger / OpenAPI 导入
     source: Mapped[str] = mapped_column(String(16), default="MANUAL")
     source_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Swagger 文档中的接口顺序（从 0 开始）；手动创建为空
+    source_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(

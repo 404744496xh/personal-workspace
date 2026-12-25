@@ -191,7 +191,7 @@ Git 历史每条提交为 `{hash, parents, author, authoredAt, subject, refs}`�
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/apis?keyword=&project=` | 摘要列表（含 `groupName` / `environment` / `source`，不含 params / headers / body）；`keyword` 匹配标题、URL 与分组 |
+| GET | `/apis?keyword=&project=` | 摘要列表（含 `groupName` / `environment` / `source` / `sourceOrder`，不含 params / headers / body）；`keyword` 匹配标题、URL 与分组 |
 | GET | `/apis/{name}` | 详情（含 `params` / `headers` / `formFields` / `auth` / `docs`） |
 | POST | `/apis` | 新建，body 见下方示例 |
 | PUT | `/apis/{name}` | 更新，整条替换 |
@@ -408,10 +408,10 @@ Git 历史每条提交为 `{hash, parents, author, authoredAt, subject, refs}`�
 - `/apis/send` 还接受 `skipHistory`（默认 `false`）：为 `true` 时成功或失败都不写发送历史；`files` 最多 20 个、单文件 base64 上限约 30M 字符；`formData` 为文本表单字段列表。
 - 后端只允许 http/https，超时 30 秒，响应体最多返回 2MB（`truncated=true`）；不会携带工作台登录 Cookie。
 - 每次成功或失败发送都会写入发送历史（`skipHistory=true` 除外）；`snapshot` 为可选请求快照（前端与 MCP 会传，独立调用可省略，服务端会用本次 method/url/params/headers/body 等兜底）。快照不保存文件内容，恢复历史后文件字段需重新选择。每个用户只保留最近 100 条历史。
-- Swagger 导入生成的请求 `source=SWAGGER`，默认 `auth.type=environment`，按「方法 + 路径」匹配同步；`tags[0]` 写入 `groupName`；导入路径保留原始末尾斜杠（适配 Django 等要求 trailing slash 的接口）；OpenAPI `multipart/form-data` 或 Swagger 2.0 `formData` 参数会生成 `formFields`（`format: binary` / `type: file` 标为文件）。同时保留接口文档：操作 `description`、path / query / header / cookie 参数说明（类型、必填、默认值、枚举、示例，Markdown 原文不清洗）、请求体说明与字段说明（含嵌套对象 / 数组展开，最多 200 个字段、6 层嵌套）、请求体示例与响应说明 / 字段 / 示例，并写到 `docs` 及 `params` / `headers` / `formFields` 的 `description`。`sync=true` 时覆盖规格字段、分组与 `docs`，保留已选环境与认证设置，并删除该项目下文档中已不存在的 SWAGGER 导入记录（计入 `removed`，name 在 `removedNames` 返回；手动创建请求不受影响）；规格与文档无变化的接口不改写、不计入 `updated`（计入 `skipped`），只有实际变化的接口刷新 `updatedAt`，并在响应的 `updatedNames` 里返回（新建接口在 `createdNames` 返回），列表按 `updated_at` 倒序因此同步后更新接口排在前面；`sync=false` 时已存在请求跳过且不删除。
+- Swagger 导入生成的请求 `source=SWAGGER`，默认 `auth.type=environment`，按「方法 + 路径」匹配同步；`tags[0]` 写入 `groupName`；导入路径保留原始末尾斜杠（适配 Django 等要求 trailing slash 的接口）；OpenAPI `multipart/form-data` 或 Swagger 2.0 `formData` 参数会生成 `formFields`（`format: binary` / `type: file` 标为文件）。同时保留接口文档：操作 `description`、path / query / header / cookie 参数说明（类型、必填、默认值、枚举、示例，Markdown 原文不清洗）、请求体说明与字段说明（含嵌套对象 / 数组展开，最多 200 个字段、6 层嵌套）、请求体示例与响应说明 / 字段 / 示例，并写到 `docs` 及 `params` / `headers` / `formFields` 的 `description`。`sync=true` 时覆盖规格字段、分组与 `docs`，保留已选环境与认证设置，并删除该项目下文档中已不存在的 SWAGGER 导入记录（计入 `removed`，name 在 `removedNames` 返回；手动创建请求不受影响）；规格与文档无变化的接口不改写、不计入 `updated`（计入 `skipped`），只有实际变化的接口刷新 `updatedAt`，并在响应的 `updatedNames` 里返回（新建接口在 `createdNames` 返回）；同时记录接口在文档中的顺序 `sourceOrder`（从 0 开始，手动创建为空；仅顺序变化不计入 `updated` 但会静默保存），控制台默认按该顺序展示（同步标记层级：新增在前、已更新其次），`sync=false` 时已存在请求跳过且不删除也不更新顺序。
 - 从地址拉取 Swagger 时复用项目环境鉴权：优先使用 `environment` 指定的环境（不传时按 `sourceUrl` 匹配环境 URL 前缀）；`bearer` 使用 `auth.token` 或开启 `autoLogin` 时由服务端调用登录地址获取 Token，`basic` 使用 `username` / `password`，`apiKey` 按 `location` 写入 header 或 query。鉴权字段、登录地址与登录请求体支持 `{{变量}}` 与 `{{baseUrl}}`；拉取仍返回 401/403 时会提示检查环境的默认鉴权与自动登录配置。生成的请求默认环境使用 `environment`（未传时取项目首个带 URL 的环境）。
 - `/apis/ai/chat` 使用设置里的当前 AI 模型；`messages` 最多 30 条（服务端取最近 20 条），最后一条必须是用户消息且不能为空；`context` 除 `project`（展示标题）外可传 `projectName`（Project.name）与 `requestName`（当前保存请求 name），后端据此补齐项目环境（`name/url/authType/autoLogin`，不传 token/密码/变量值）、当前请求 Swagger 文档（`docs`）及同项目匹配接口文档（按 method + 路径模板或标题/URL 关键词最多 3 条）；匹配不到时给同项目接口压缩清单（最多 40 条）。请求头/参数/响应头/表单字段若键名命中 `authorization/cookie/token/secret/api-key/password/session` 会在发给模型前脱敏为 `***`，`params/headers/formFields` 保留 `description`；请求体与响应体各截断约 12000 字，工作台补充数据整体截断约 12000 字；模型返回非 JSON 时 `suggestion` 为空、整段文本作为 `reply`。`suggestion` 只包含需要修改的字段，`params/headers` 为完整列表，`bodyType` 仅接受 `json/text/none`；`formFields` 仅作为上下文展示，暂不支持由 suggestion 修改。
-- 备份导出/导入包含 API 请求（含分组、FormData 字段、认证、参数 / 字段说明与 `docs`）和项目环境变量、环境默认鉴权、自动登录配置与 `swaggerUrl`；发送历史与客户端 Token 缓存不导出，`replace=true` 导入会清空当前用户发送历史。
+- 备份导出/导入包含 API 请求（含分组、FormData 字段、认证、参数 / 字段说明、`docs` 与 Swagger 顺序 `sourceOrder`）和项目环境变量、环境默认鉴权、自动登录配置与 `swaggerUrl`；发送历史与客户端 Token 缓存不导出，`replace=true` 导入会清空当前用户发送历史。
 
 ## Skill `/skills`
 

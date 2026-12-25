@@ -1249,7 +1249,7 @@ async def import_swagger(
     updated_names: list[str] = []
     removed_names: list[str] = []
     seen_keys = {op.source_key for op in operations}
-    for op in operations:
+    for index, op in enumerate(operations):
         row = existing_by_key.get(op.source_key)
         if row is not None:
             if not payload.sync:
@@ -1261,9 +1261,11 @@ async def import_swagger(
             spec_changed = not _same_swagger_spec(row, op)
             env_changed = next_environment != row.environment
             if not spec_changed and not env_changed:
-                # 仅同步地址变化不算接口内容更新，静默保存即可
+                # 仅同步地址或文档顺序变化不算接口内容更新，静默保存即可
                 if source_url and row.source_url != source_url:
                     row.source_url = source_url
+                if row.source_order != index:
+                    row.source_order = index
                 skipped += 1
                 continue
             row.title = op.title
@@ -1277,6 +1279,7 @@ async def import_swagger(
             row.form_fields = [dict(item) for item in op.form_fields]
             row.docs = op.docs
             row.environment = next_environment
+            row.source_order = index
             if source_url:
                 row.source_url = source_url
             row.updated_at = utcnow()
@@ -1301,6 +1304,7 @@ async def import_swagger(
             docs=op.docs,
             source="SWAGGER",
             source_key=op.source_key,
+            source_order=index,
             source_url=source_url,
             created_at=utcnow(),
             updated_at=utcnow(),

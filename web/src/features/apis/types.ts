@@ -101,6 +101,7 @@ export interface ApiRequestSummary {
   url: string
   environment: string | null
   source: ApiSource
+  sourceOrder?: number | null
   updatedAt: string
 }
 

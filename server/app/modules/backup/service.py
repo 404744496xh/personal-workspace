@@ -308,6 +308,7 @@ async def export_zip(
                     "docs": dict(item.docs or {}),
                     "source": item.source or "MANUAL",
                     "sourceKey": item.source_key,
+                    "sourceOrder": item.source_order,
                     "sourceUrl": item.source_url,
                     "updatedAt": isoformat(item.updated_at),
                 },
@@ -777,6 +778,13 @@ async def import_zip(
                     docs=_import_docs(record.get("docs")),
                     source="SWAGGER" if record.get("source") == "SWAGGER" else "MANUAL",
                     source_key=str(record.get("sourceKey") or "")[:255] or None,
+                    source_order=(
+                        record.get("sourceOrder")
+                        if isinstance(record.get("sourceOrder"), int)
+                        and not isinstance(record.get("sourceOrder"), bool)
+                        and record.get("sourceOrder") >= 0
+                        else None
+                    ),
                     source_url=str(record.get("sourceUrl") or "")[:2048] or None,
                     updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
                 )

@@ -190,26 +190,38 @@ function lastActivityAtOf(item: ApiRequestSummary): number {
   return Math.max(lastUsedAtOf(item), updatedAtMsOf(item))
 }
 
-type ApiSortMode = 'recent' | 'updated-desc' | 'updated-asc'
+type ApiSortMode = 'swagger' | 'recent' | 'updated-desc' | 'updated-asc'
 const SORT_MODE_KEY = 'workspace:api-sort-mode'
+const SORT_MODE_KEY_V2 = 'workspace:api-sort-mode-v2'
 function readSortMode(): ApiSortMode {
   try {
-    const raw = localStorage.getItem(SORT_MODE_KEY)
-    return raw === 'updated-desc' || raw === 'updated-asc' ? raw : 'recent'
+    const raw = localStorage.getItem(SORT_MODE_KEY_V2)
+    if (raw === 'swagger' || raw === 'recent' || raw === 'updated-desc' || raw === 'updated-asc') {
+      return raw
+    }
+    // 旧版默认值为「最近使用」，升级后默认切到 Swagger 顺序；仅保留显式选择的更新时间排序
+    const legacy = localStorage.getItem(SORT_MODE_KEY)
+    if (legacy === 'updated-desc' || legacy === 'updated-asc') {
+      localStorage.setItem(SORT_MODE_KEY_V2, legacy)
+      return legacy
+    }
+    return 'swagger'
   } catch {
-    return 'recent'
+    return 'swagger'
   }
 }
 const sortMode = ref<ApiSortMode>(readSortMode())
 const sortModeLabel = computed(() => {
   if (sortMode.value === 'updated-desc') return '更新时间（新→旧）'
   if (sortMode.value === 'updated-asc') return '更新时间（旧→新）'
-  return '最近使用'
+  if (sortMode.value === 'recent') return '最近使用'
+  return 'Swagger 顺序'
 })
 function chooseSortMode(value: ApiSortMode): void {
   sortMode.value = value
   try {
-    localStorage.setItem(SORT_MODE_KEY, value)
+    localStorage.setItem(SORT_MODE_KEY_V2, value)
+    localStorage.removeItem(SORT_MODE_KEY)
   } catch {
     // 隐私模式下只保留当前会话内的排序方式
   }
@@ -226,9 +238,15 @@ function openSortMenu(event: MouseEvent): void {
     : event
   openContextMenu(anchor, [
     {
+      label: 'Swagger 顺序',
+      icon: 'ordered-list',
+      hint: '默认',
+      checked: sortMode.value === 'swagger',
+      onSelect: () => chooseSortMode('swagger')
+    },
+    {
       label: '最近使用',
       icon: 'clock',
-      hint: '默认',
       checked: sortMode.value === 'recent',
       onSelect: () => chooseSortMode('recent')
     },
@@ -291,7 +309,33 @@ function syncMarkOf(item: ApiRequestSummary): SyncMarkKind | null {
 }
 function syncMarkRankOf(item: ApiRequestSummary): number {
   const kind = syncMarkOf(item)
-  return kind === 'updated' ? 2 : kind === 'created' ? 1 : 0
+  return kind === 'created' ? 2 : kind === 'updated' ? 1 : 0
+}
+function itemSourceOrderOf(item: ApiRequestSummary): number {
+  return typeof item.sourceOrder === 'number' && Number.isFinite(item.sourceOrder)
+    ? item.sourceOrder
+    : Number.MAX_SAFE_INTEGER
+}
+function compareSwaggerOrder(left: ApiRequestSummary, right: ApiRequestSummary): number {
+  const markDiff = syncMarkRankOf(right) - syncMarkRankOf(left)
+  if (markDiff) return markDiff
+  const orderDiff = itemSourceOrderOf(left) - itemSourceOrderOf(right)
+  if (orderDiff) return orderDiff
+  const titleDiff = left.title.localeCompare(right.title, 'zh-CN')
+  if (titleDiff) return titleDiff
+  return left.name.localeCompare(right.name)
+}
+function groupSyncRankOf(items: ApiRequestSummary[]): number {
+  return items.reduce((rank, item) => Math.max(rank, syncMarkRankOf(item)), 0)
+}
+function groupSourceOrderOf(items: ApiRequestSummary[]): number {
+  const rank = groupSyncRankOf(items)
+  const ranked = items.filter((item) => syncMarkRankOf(item) === rank)
+  const pool = ranked.length ? ranked : items
+  return pool.reduce(
+    (order, item) => Math.min(order, itemSourceOrderOf(item)),
+    Number.MAX_SAFE_INTEGER
+  )
 }
 function applySyncMarks(result: SwaggerImportResult, projectName: string): void {
   const next: Record<string, SyncMarkEntry> = {}
@@ -783,6 +827,7 @@ const filteredRequests = computed(() => {
       ].some((value) => value.toLowerCase().includes(needle))
     })
     .sort((left, right) => {
+      if (sortMode.value === 'swagger') return compareSwaggerOrder(left, right)
       if (sortMode.value !== 'recent') {
         const diff = updatedAtMsOf(right) - updatedAtMsOf(left)
         if (diff) return sortMode.value === 'updated-desc' ? diff : -diff
@@ -819,14 +864,18 @@ const requestGroups = computed<RequestGroup[]>(() => {
     items
   }))
   groups.sort((left, right) => {
-    if (sortMode.value !== 'recent') {
+    if (sortMode.value === 'swagger') {
+      const rankDiff = groupSyncRankOf(right.items) - groupSyncRankOf(left.items)
+      if (rankDiff) return rankDiff
+      const orderDiff = groupSourceOrderOf(left.items) - groupSourceOrderOf(right.items)
+      if (orderDiff) return orderDiff
+    } else if (sortMode.value !== 'recent') {
       const leftTime = updatedAtMsOf(left.items[0])
       const rightTime = updatedAtMsOf(right.items[0])
       const diff = rightTime - leftTime
       if (diff) return sortMode.value === 'updated-desc' ? diff : -diff
     } else {
-      const markDiff = Math.max(...right.items.map(syncMarkRankOf))
-        - Math.max(...left.items.map(syncMarkRankOf))
+      const markDiff = groupSyncRankOf(right.items) - groupSyncRankOf(left.items)
       if (markDiff) return markDiff
       const recentDiff = Math.max(...right.items.map(lastActivityAtOf), 0)
         - Math.max(...left.items.map(lastActivityAtOf), 0)
@@ -1500,8 +1549,7 @@ async function initializeSelection(): Promise<void> {
     resetDraft()
     return
   }
-  const first = [...requests.value]
-    .sort((left, right) => (right.updatedAt ?? '').localeCompare(left.updatedAt ?? ''))[0]
+  const first = filteredRequests.value[0]
   if (first) await loadDetail(first.name)
   else resetDraft()
 }
@@ -1665,6 +1713,7 @@ function upsertSummary(saved: ApiRequest | ApiRequestSummary): void {
     url: saved.url,
     environment: saved.environment,
     source: saved.source,
+    sourceOrder: saved.sourceOrder ?? null,
     updatedAt: saved.updatedAt
   }
   const index = requests.value.findIndex((item) => item.name === summary.name)

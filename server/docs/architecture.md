@@ -82,7 +82,7 @@ tests/                    按域分子目录；跨模块集成用例留在 tests
 | `workspace_notes` | 文档 | content 为 Markdown；todos 存关联待办 name |
 | `workspace_diagrams` | 图 | scene 存 Excalidraw JSON；todos 存关联待办 name |
 | `workspace_commands` | 快捷命令 | project 引用项目 name |
-| `workspace_api_requests` | API 调试请求 | project 引用项目 name；group_name 同项目分组；environment 记录所选项目环境；source/source_key 标记 Swagger 导入用于同步；params/headers/form_fields/auth 为 JSON（auth.type 可为进一步跟随环境的 `environment`）；body_type 区分 none/json/text/form-data |
+| `workspace_api_requests` | API 调试请求 | project 引用项目 name；group_name 同项目分组；environment 记录所选项目环境；source/source_key 标记 Swagger 导入用于同步；source_order 保存 Swagger 文档顺序（从 0 开始，手动创建为空）；params/headers/form_fields/auth 为 JSON（auth.type 可为进一步跟随环境的 `environment`）；body_type 区分 none/json/text/form-data |
 | `workspace_api_history` | API 发送历史 | 记录请求快照 snapshot 与结果状态码 / 耗时 / 大小 / error；每个 owner 只保留最近 100 条 |
 | `workspace_skills` | Skill | files 存整包内容；slug 按用户唯一；不含内置技能 |
 | `workspace_attachments` | 附件 | storage_key + filename/content_type/size/sha256/text/text_status；内容寻址，同 owner 相同内容去重 |

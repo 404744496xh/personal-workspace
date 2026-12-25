@@ -717,7 +717,7 @@ onBeforeUnmount(() => {
               </div>
               <div class="ws-guide-row">
                 <span class="ws-guide-dot"></span>
-                <p><span class="ws-guide-strong">分组：</span>关联项目后可填写分组（最多 32 字）；侧栏默认按分组折叠展示，可点筛选栏右侧按钮在分类视图和列表视图间切换（选择会记住），也可用排序按钮切换「最近使用」（默认）或「更新时间（新→旧 / 旧→新）」（排序方式也会记住）；搜索也会匹配分组名。</p>
+                <p><span class="ws-guide-strong">分组：</span>关联项目后可填写分组（最多 32 字）；侧栏默认按分组折叠展示，可点筛选栏右侧按钮在分类视图和列表视图间切换（选择会记住）。排序默认按「Swagger 顺序」（同步标记中新增在前、已更新其次，同层与分组按文档出现顺序，手动创建请求排后），也可用排序按钮切换「最近使用」或「更新时间（新→旧 / 旧→新）」（排序方式也会记住）；项目筛选与搜索框内右侧的方法筛选也会记住，方法可选 GET / POST / PUT / PATCH / DELETE / HEAD / OPTIONS；搜索也会匹配分组名。</p>
               </div>
               <div class="ws-guide-row">
                 <span class="ws-guide-dot"></span>

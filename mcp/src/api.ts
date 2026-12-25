@@ -281,6 +281,7 @@ export interface ApiRequestSummary {
   url: string
   environment: string | null
   source: 'MANUAL' | 'SWAGGER'
+  sourceOrder?: number | null
   updatedAt: string
 }
 
