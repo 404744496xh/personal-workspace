@@ -9,7 +9,6 @@ import asyncio
 import json
 import logging
 import re
-import shutil
 import subprocess
 from collections.abc import Callable
 from dataclasses import replace
@@ -49,6 +48,7 @@ from app.modules.wiki.repo_wiki_prompts import (
     WORKFLOW_SYSTEM,
 )
 from app.modules.wiki.schemas import WikiPageUpsertRequest
+from app.shared.executables import find_executable
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +105,7 @@ def archify_dir() -> Path:
 
 def _node() -> str:
     configured = get_settings().node_binary.strip() or "node"
-    return shutil.which(configured) or configured
+    return find_executable("node", configured) or configured
 
 
 def _run_archify(args: list[str], cwd: Path, timeout: int = 300) -> tuple[int, str]:
@@ -988,9 +988,12 @@ async def _prepare_snapshot(
         return snapshot, (root if snapshot.revision else None), lambda: None
 
     clean = workdir / "repo-head"
+    git = find_executable("git", get_settings().git_binary)
+    if not git:
+        return snapshot, None, lambda: None
     try:
         subprocess.run(
-            ["git", "-C", str(root), "worktree", "add", "--detach", str(clean), "HEAD"],
+            [git, "-C", str(root), "worktree", "add", "--detach", str(clean), "HEAD"],
             capture_output=True,
             timeout=60,
             check=True,
@@ -1000,7 +1003,7 @@ async def _prepare_snapshot(
 
     def cleanup() -> None:
         subprocess.run(
-            ["git", "-C", str(root), "worktree", "remove", "--force", str(clean)],
+            [git, "-C", str(root), "worktree", "remove", "--force", str(clean)],
             capture_output=True,
             timeout=60,
         )

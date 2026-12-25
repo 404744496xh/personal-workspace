@@ -49,7 +49,8 @@ createdb -U postgres workspace
 | `BUILTIN_SKILLS_ENABLED` | 否 | `true` | `repo-wiki` / `archify` 对所有账号只读可见 |
 | `BUILTIN_SKILLS_DIR` | 否 | 仓库 `skills/` | 内置技能源目录；archify 另用 `ARCHIFY_DIR` |
 | `LOCAL_GIT_ENABLED` | 否 | `true` | 允许从项目本地仓库路径执行 git 同步 |
-| `ARCHIFY_DIR` / `NODE_BINARY` | 否 | 自动探测 | 项目 Wiki 生成依赖的 archify 技能目录与 node 可执行文件 |
+| `GIT_BINARY` / `GIT_EXECUTABLE` / `NODE_BINARY` | 否 | 自动探测 | 外部命令路径；服务进程 PATH 缺少安装目录时还会尝试 Windows 注册表 PATH 与常见安装位置 |
+| `ARCHIFY_DIR` | 否 | 自动探测 | 项目 Wiki 生成依赖的 archify 技能目录 |
 | `WIKI_MAX_DOMAINS` | 否 | `8` | 单次 Wiki 生成最多业务域数 |
 | `WIKI_REPO_EVIDENCE` | 否 | `false` | archify 仓库证据校验开关（3.2.0 Windows 兼容默认关闭） |
 

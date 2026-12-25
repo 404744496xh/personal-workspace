@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from app.core.config import get_settings
+from app.shared.executables import find_executable
 
 MAX_FILES = 4000
 MAX_FILE_BYTES = 120_000
@@ -93,13 +95,21 @@ class RepoSnapshot:
 
 
 def _which_node() -> str:
-    return shutil.which("node") or "node"
+    configured = get_settings().node_binary
+    return find_executable("node", configured) or configured.strip() or "node"
+
+
+def _git_executable() -> str:
+    return find_executable("git", get_settings().git_binary) or ""
 
 
 def _git(root: Path, *args: str) -> str:
+    git = _git_executable()
+    if not git:
+        return ""
     try:
         result = subprocess.run(
-            ["git", "-C", str(root), *args],
+            [git, "-C", str(root), *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -125,9 +135,12 @@ def working_tree_dirty(root: Path) -> bool:
 
 def diff_changed_files(root: Path, base: str, head: str = "HEAD") -> list[str] | None:
     """返回 base..head 之间变更的文件路径；无法比较（如基线提交不存在）时返回 None。"""
+    git = _git_executable()
+    if not git:
+        return None
     try:
         result = subprocess.run(
-            ["git", "-C", str(root), "diff", "--name-only", base, head],
+            [git, "-C", str(root), "diff", "--name-only", base, head],
             capture_output=True,
             text=True,
             encoding="utf-8",

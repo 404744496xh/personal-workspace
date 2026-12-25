@@ -66,6 +66,10 @@ class Settings(BaseSettings):
 
     # 本机 Git 同步：允许从项目属性里的本地文件夹执行 git log，仅独立服务使用
     local_git_enabled: bool = Field(default=True, validation_alias="LOCAL_GIT_ENABLED")
+    # git 可执行文件；默认 git，进程 PATH 找不到时按注册表 PATH / 常见安装目录探测
+    git_binary: str = Field(
+        default="git", validation_alias=AliasChoices("GIT_BINARY", "GIT_EXECUTABLE")
+    )
 
     # 项目架构生成：archify 技能目录与 node 可执行文件；留空时按常见路径探测
     archify_dir: str = Field(default="", validation_alias="ARCHIFY_DIR")

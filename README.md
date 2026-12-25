@@ -175,7 +175,8 @@ npm run build
 | `WORKER_ENABLED` / `WORKER_POLL_SECONDS` | 单机内嵌 worker 开关与轮询间隔 |
 | `BUILTIN_SKILLS_ENABLED` / `BUILTIN_SKILLS_DIR` | 内置 `repo-wiki` / `archify` 技能开关与源目录 |
 | `LOCAL_GIT_ENABLED` | 是否允许本地仓库 Git 同步，默认 `true` |
-| `ARCHIFY_DIR` / `NODE_BINARY` / `WIKI_MAX_DOMAINS` | 项目 Wiki 生成依赖与单次生成业务域上限 |
+| `GIT_BINARY` / `GIT_EXECUTABLE` / `NODE_BINARY` | 外部命令路径；默认按进程 PATH、Windows 注册表 PATH 与常见安装目录自动探测 |
+| `ARCHIFY_DIR` / `WIKI_MAX_DOMAINS` | 项目 Wiki 生成依赖目录与单次生成业务域上限 |
 
 密钥只放环境变量或本地 `.env`，不要提交到仓库。
 

@@ -16,6 +16,7 @@ from app.core.errors import ApiError
 from app.modules.projects import git_history
 from app.modules.projects.models import Project
 from app.modules.projects.schemas import GitBranch, GitCommit, GitFile, GitHistoryRequest
+from app.shared.executables import find_executable
 
 # 与前端解析的格式一致：记录用 \x1e 分隔，字段用 \x1f 分隔；name-status 跟在正文后面
 PRETTY = "%x1e%H%x1f%P%x1f%an%x1f%aI%x1f%D%x1f%s%x1f%b"
@@ -163,8 +164,15 @@ async def sync_repo(
         raise ApiError.bad_request("该仓库还没有配置本地文件夹")
 
     path = _resolve_path(raw_path)
+    git = find_executable("git", settings.git_binary)
+    if not git:
+        raise ApiError(
+            500,
+            "GIT_NOT_FOUND",
+            "本机没有找到 git 命令，请安装 Git 或设置 GIT_BINARY / GIT_EXECUTABLE",
+        )
     log_command = [
-        "git",
+        git,
         "-C",
         str(path),
         "log",
@@ -175,7 +183,7 @@ async def sync_repo(
         f"--pretty=format:{PRETTY}",
     ]
     branch_command = [
-        "git",
+        git,
         "-C",
         str(path),
         "for-each-ref",
@@ -187,7 +195,11 @@ async def sync_repo(
         logged = await _run(log_command)
         branched = await _run(branch_command)
     except FileNotFoundError as error:
-        raise ApiError(500, "GIT_NOT_FOUND", "本机没有找到 git 命令") from error
+        raise ApiError(
+            500,
+            "GIT_NOT_FOUND",
+            "本机没有找到 git 命令，请安装 Git 或设置 GIT_BINARY / GIT_EXECUTABLE",
+        ) from error
     except subprocess.TimeoutExpired as error:
         raise ApiError(504, "GIT_TIMEOUT", "读取 git 历史超时") from error
 
