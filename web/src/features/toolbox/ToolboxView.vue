@@ -99,8 +99,8 @@ watch(
             <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.3" />
             <path d="M5.5 7V5.2a2.5 2.5 0 015 0V7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
           </svg>
-          <span class="sm:hidden">本地处理</span>
-          <span class="hidden sm:inline">纯浏览器本地处理</span>
+          <span class="sm:hidden">{{ activeTool.badgeShort ?? '本地处理' }}</span>
+          <span class="hidden sm:inline">{{ activeTool.badge ?? '纯浏览器本地处理' }}</span>
         </span>
       </div>
 

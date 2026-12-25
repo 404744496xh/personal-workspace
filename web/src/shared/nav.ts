@@ -15,7 +15,7 @@ export const NAV_ITEMS: NavItemMeta[] = [
   { key: 'notebook', label: '笔记', subtitle: '用文件夹树整理学习笔记与图' },
   { key: 'commands', label: '命令', subtitle: '常用命令一键复制' },
   { key: 'apis', label: 'API', subtitle: '按项目保存和调试 HTTP 请求' },
-  { key: 'toolbox', label: '工具箱', subtitle: '浏览器本地运行的开发者工具' },
+  { key: 'toolbox', label: '工具箱', subtitle: '开发者常用工具与截图 OCR' },
   { key: 'notes', label: '文档', subtitle: 'Markdown 文档、Excalidraw 图与关联项目待办' },
   { key: 'reports', label: '报告', subtitle: '周报、月报与年终总结' }
 ]

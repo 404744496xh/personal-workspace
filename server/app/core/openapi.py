@@ -126,6 +126,10 @@ OPENAPI_TAGS = [
         "description": "检索索引：分块统计与全量重建（当前使用纯 Python BM25）。",
     },
     {
+        "name": "toolbox",
+        "description": "工具箱服务端能力：调用本机 Windows OCR 识别截图文字，不上传云端。",
+    },
+    {
         "name": "vault",
         "description": "端到端加密保险箱：只存取密文、密钥包裹头与元数据，不参与搜索 / AI / 备份。",
     },

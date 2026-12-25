@@ -19,6 +19,7 @@ from app.modules.search import router as search
 from app.modules.settings import router as settings
 from app.modules.skills import router as skills
 from app.modules.todos import router as todos
+from app.modules.toolbox import router as toolbox
 from app.modules.vault import router as vault
 from app.modules.wiki import router as wiki
 
@@ -41,6 +42,7 @@ api_router.include_router(rag.router)
 api_router.include_router(reports.router)
 api_router.include_router(vault.router)
 api_router.include_router(images.router)
+api_router.include_router(toolbox.router)
 
 pages_router = APIRouter()
 pages_router.include_router(settings.pages_router)

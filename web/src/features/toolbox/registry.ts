@@ -14,6 +14,8 @@ export interface ToolDefinition {
   description: string
   keywords: string[]
   component: Component
+  badge?: string
+  badgeShort?: string
 }
 
 export const categories: ToolCategory[] = [
@@ -120,6 +122,16 @@ export const tools: ToolDefinition[] = [
     description: '在 camelCase、snake_case、kebab-case 等常见命名风格之间转换。',
     keywords: ['case', 'naming', 'camel', 'snake', 'kebab', 'pascal', '命名', '大小写'],
     component: defineAsyncComponent(() => import('./tools/NamingTool.vue'))
+  },
+  {
+    id: 'screenshot-ocr',
+    name: '截图 OCR',
+    category: 'text',
+    description: '截取屏幕、粘贴或选择截图，识别其中的中英文文字；使用本机 Windows OCR，不上传云端。',
+    keywords: ['ocr', 'screenshot', 'image', 'recognize', 'text', '截图', '识别', '文字识别', '图片转文字'],
+    badge: '本机 Windows OCR · 不上传云端',
+    badgeShort: '本机 OCR',
+    component: defineAsyncComponent(() => import('./tools/ScreenshotOcrTool.vue'))
   },
   {
     id: 'timestamp',

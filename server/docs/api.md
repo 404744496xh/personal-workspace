@@ -511,6 +511,27 @@ zip 规则：去掉共同外层目录后找 `SKILL.md`（大小写不敏感）�
 
 旧入口，保留兼容：`POST /images`，multipart `file`，仅图片、≤8MB。返回 `{"url": "/attachments/<uuid>"}`，文件同样进附件表。
 
+## 工具箱 `/toolbox`
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/toolbox/ocr` | 识别截图中的文字（Windows 本机 OCR，不联网、不保存图片） |
+
+```json
+// POST /api/v1/toolbox/ocr
+{
+  "imageBase64": "data:image/png;base64,iVBORw0KGgo..."
+}
+```
+
+```json
+{
+  "text": "Hello OCR 2026\n截图识别测试：订单号 A-1024"
+}
+```
+
+`imageBase64` 可带 `data:image/...;base64,` 前缀或纯 Base64，支持 PNG / JPEG / BMP / GIF，解码后最大 15MB。服务在 Windows 本机调用 Windows OCR（优先 `zh-Hans-CN`，否则用户配置语言）按原图换行返回纯文本；非 Windows 返回 503 `OCR_UNAVAILABLE`，超时返回 504 `OCR_TIMEOUT`。
+
 ## RAG 索引 `/rag`
 
 | 方法 | 路径 | 说明 |

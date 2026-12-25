@@ -68,8 +68,8 @@ const SECTIONS: GuideSection[] = [
   {
     id: 'tools',
     title: '工具箱',
-    summary: '浏览器本地运行的 JSON、Diff、编码、哈希等常用工具',
-    keywords: '工具箱 JSON 对比 Base64 URL JWT 哈希 HMAC UUID 随机密码 Diff 正则 文本整理 命名转换 时间戳 URL 解析 颜色 本地 JSON 工作台'
+    summary: '浏览器本地运行的 JSON、Diff、编码、哈希等常用工具与本机截图 OCR',
+    keywords: '工具箱 JSON 对比 Base64 URL JWT 哈希 HMAC UUID 随机密码 Diff 正则 文本整理 命名转换 时间戳 URL 解析 颜色 本地 JSON 工作台 截图 OCR 文字识别 图片转文字'
   },
   {
     id: 'skills',
@@ -828,7 +828,7 @@ onBeforeUnmount(() => {
 
           <template v-else-if="item.id === 'tools'">
             <p class="ws-guide-p">
-              工具箱里的工具全部在浏览器本地运行，输入内容不会上传服务器，也不写入账号数据。从侧栏底部工具箱图标进入，顶部可搜索切换工具；切换到其他模块再回来会保留当前工具输入，最近使用的工具只保存在当前浏览器。
+              工具箱里除「截图 OCR」会把截图发给本机工作台服务做本机 OCR 外，其余工具都在浏览器本地运行，输入内容不会上传服务器，也不写入账号数据。从侧栏底部工具箱图标进入，顶部可搜索切换工具；切换到其他模块再回来会保留当前工具输入，最近使用的工具只保存在当前浏览器。
             </p>
             <div class="ws-guide-kv-list">
               <div class="ws-guide-kv">
@@ -846,6 +846,10 @@ onBeforeUnmount(() => {
               <div class="ws-guide-kv">
                 <span class="ws-guide-k">文本处理</span>
                 <span>文本 Diff（按词 / 字级高亮行内改动）、正则测试、文本整理、命名转换。</span>
+              </div>
+              <div class="ws-guide-kv">
+                <span class="ws-guide-k">截图 OCR</span>
+                <span>截取屏幕（屏幕 / 窗口 / 标签页）、按 Ctrl+V 粘贴或拖入 / 选择图片，使用本机 Windows OCR 识别中英文文字，结果可编辑后复制；小尺寸截图会自动放大 2 倍再识别，图片只发到本机服务、不上传云端。</span>
               </div>
             </div>
           </template>
