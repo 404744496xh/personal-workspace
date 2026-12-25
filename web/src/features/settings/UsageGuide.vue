@@ -69,7 +69,7 @@ const SECTIONS: GuideSection[] = [
     id: 'tools',
     title: '工具箱',
     summary: '浏览器本地运行的 JSON、Diff、编码、哈希等常用工具与本机截图 OCR',
-    keywords: '工具箱 JSON 对比 Base64 URL JWT 哈希 HMAC UUID 随机密码 RSA OpenSSL 公钥 私钥 密钥 Diff 正则 文本整理 命名转换 时间戳 URL 解析 颜色 本地 JSON 工作台 截图 OCR 文字识别 图片转文字'
+    keywords: '工具箱 JSON 对比 Base64 URL JWT 哈希 HMAC UUID 随机密码 RSA OpenSSL SSH ssh-keygen GitHub 公钥 私钥 密钥 Diff 正则 文本整理 命名转换 时间戳 URL 解析 颜色 本地 JSON 工作台 截图 OCR 文字识别 图片转文字'
   },
   {
     id: 'skills',
@@ -841,7 +841,7 @@ onBeforeUnmount(() => {
               </div>
               <div class="ws-guide-kv">
                 <span class="ws-guide-k">哈希与生成</span>
-                <span>哈希 / HMAC、UUID、随机密码、RSA 密钥生成（本地生成 2048 / 3072 / 4096 位公私钥，私钥 PKCS#8 / PKCS#1 与公钥 SPKI / PKCS#1 可分别选择，与 OpenSSL 命令输出通用，页面同步给出对应 OpenSSL 命令，支持复制与下载 .pem）。</span>
+                <span>哈希 / HMAC、UUID、随机密码、RSA 密钥生成（本地生成 2048 / 3072 / 4096 位公私钥，默认 OpenSSH 格式对应 ssh-keygen / GitHub SSH 的 id_rsa 与 id_rsa.pub，可填注释，也可切 PEM 的 PKCS#8 / SPKI / PKCS#1；页面同步给出对应 ssh-keygen / OpenSSL 命令，支持复制与下载）。</span>
               </div>
               <div class="ws-guide-kv">
                 <span class="ws-guide-k">文本处理</span>

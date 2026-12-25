@@ -19,11 +19,15 @@ interface DerElement {
   next: number
 }
 
-function ensureSubtle(): SubtleCrypto {
-  if (!globalThis.crypto?.subtle) {
+function ensureCrypto(): Crypto {
+  if (!globalThis.crypto?.subtle || typeof globalThis.crypto.getRandomValues !== 'function') {
     throw new Error('当前环境不支持 Web Crypto（需要 HTTPS 或 localhost）')
   }
-  return globalThis.crypto.subtle
+  return globalThis.crypto
+}
+
+function ensureSubtle(): SubtleCrypto {
+  return ensureCrypto().subtle
 }
 
 function readDerElement(bytes: Uint8Array, offset: number): DerElement {
@@ -79,18 +83,71 @@ function spkiToPkcs1(der: Uint8Array): Uint8Array {
   return der.slice(bitString.contentStart + 1, bitString.contentEnd)
 }
 
-function derToPem(der: Uint8Array, label: string): string {
+function bytesToBase64(bytes: Uint8Array): string {
   const chunkSize = 0x8000
   let binary = ''
-  for (let index = 0; index < der.length; index += chunkSize) {
-    binary += String.fromCharCode(...der.subarray(index, index + chunkSize))
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunkSize))
   }
-  const base64 = btoa(binary)
+  return btoa(binary)
+}
+
+function derToPem(der: Uint8Array, label: string): string {
+  const base64 = bytesToBase64(der)
   const lines: string[] = []
   for (let index = 0; index < base64.length; index += 64) {
     lines.push(base64.slice(index, index + 64))
   }
   return `-----BEGIN ${label}-----\n${lines.join('\n')}\n-----END ${label}-----\n`
+}
+
+function concatBytes(parts: Uint8Array[]): Uint8Array {
+  const total = parts.reduce((sum, part) => sum + part.length, 0)
+  const result = new Uint8Array(total)
+  let offset = 0
+  for (const part of parts) {
+    result.set(part, offset)
+    offset += part.length
+  }
+  return result
+}
+
+function encodeUint32(value: number): Uint8Array {
+  const bytes = new Uint8Array(4)
+  new DataView(bytes.buffer).setUint32(0, value)
+  return bytes
+}
+
+function sshString(value: Uint8Array | string): Uint8Array {
+  const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value
+  return concatBytes([encodeUint32(bytes.length), bytes])
+}
+
+interface RsaComponents {
+  n: Uint8Array
+  e: Uint8Array
+  d: Uint8Array
+  p: Uint8Array
+  q: Uint8Array
+  iqmp: Uint8Array
+}
+
+function parseRsaComponents(pkcs1Der: Uint8Array): RsaComponents {
+  const outer = readDerElement(pkcs1Der, 0)
+  if (outer.tag !== 0x30) throw new Error('私钥格式解析失败')
+  const integers = readDerChildren(pkcs1Der, outer.contentStart, outer.contentEnd)
+    .filter((child) => child.tag === 0x02)
+    .map((child) => pkcs1Der.slice(child.contentStart, child.contentEnd))
+  // RSAPrivateKey ::= version, n, e, d, p, q, dP, dQ, qInv
+  if (integers.length < 9) throw new Error('私钥格式解析失败')
+  return {
+    n: integers[1],
+    e: integers[2],
+    d: integers[3],
+    p: integers[4],
+    q: integers[5],
+    iqmp: integers[8]
+  }
 }
 
 export async function generateRsaKeyMaterial(size: RsaKeySize): Promise<RsaKeyMaterial> {
@@ -127,4 +184,53 @@ export function formatRsaKeyPair(
     ? derToPem(pkcs8ToPkcs1(material.privateKeyPkcs8), 'RSA PRIVATE KEY')
     : derToPem(material.privateKeyPkcs8, 'PRIVATE KEY')
   return { publicKey, privateKey }
+}
+
+export function formatOpenSshKeyPair(material: RsaKeyMaterial, comment = ''): RsaKeyPair {
+  const components = parseRsaComponents(pkcs8ToPkcs1(material.privateKeyPkcs8))
+  const publicBlob = concatBytes([
+    sshString('ssh-rsa'),
+    sshString(components.e),
+    sshString(components.n)
+  ])
+  const cleanComment = comment.trim()
+  const publicKey = `ssh-rsa ${bytesToBase64(publicBlob)}${cleanComment ? ` ${cleanComment}` : ''}\n`
+
+  const check = ensureCrypto().getRandomValues(new Uint8Array(4))
+  let privateBody = concatBytes([
+    check,
+    check,
+    sshString('ssh-rsa'),
+    sshString(components.n),
+    sshString(components.e),
+    sshString(components.d),
+    sshString(components.iqmp),
+    sshString(components.p),
+    sshString(components.q),
+    sshString(cleanComment)
+  ])
+  const paddingLength = (8 - (privateBody.length % 8)) % 8
+  if (paddingLength > 0) {
+    const padding = new Uint8Array(paddingLength)
+    for (let index = 0; index < paddingLength; index += 1) padding[index] = index + 1
+    privateBody = concatBytes([privateBody, padding])
+  }
+  const blob = concatBytes([
+    new TextEncoder().encode('openssh-key-v1\0'),
+    sshString('none'),
+    sshString('none'),
+    sshString(new Uint8Array()),
+    encodeUint32(1),
+    sshString(publicBlob),
+    sshString(privateBody)
+  ])
+  const base64 = bytesToBase64(blob)
+  const lines: string[] = []
+  for (let index = 0; index < base64.length; index += 70) {
+    lines.push(base64.slice(index, index + 70))
+  }
+  return {
+    publicKey,
+    privateKey: `-----BEGIN OPENSSH PRIVATE KEY-----\n${lines.join('\n')}\n-----END OPENSSH PRIVATE KEY-----\n`
+  }
 }
