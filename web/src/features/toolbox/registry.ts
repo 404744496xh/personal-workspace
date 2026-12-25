@@ -76,14 +76,6 @@ export const tools: ToolDefinition[] = [
     component: defineAsyncComponent(() => import('./tools/HashTool.vue'))
   },
   {
-    id: 'rsa-keypair',
-    name: 'RSA 密钥生成',
-    category: 'encoding',
-    description: '在浏览器本地生成 RSA 公私钥对，支持 OpenSSH（ssh-keygen / GitHub SSH）与 PEM（PKCS#8 / SPKI / PKCS#1）格式，2048 / 3072 / 4096 位。',
-    keywords: ['rsa', 'ssh', 'ssh-keygen', 'github', 'id_rsa', 'id_rsa.pub', 'authorized_keys', 'key', 'keypair', 'public', 'private', 'pem', 'pkcs8', 'pkcs1', 'openssl', 'genrsa', '密钥', '公钥', '私钥', '生成'],
-    component: defineAsyncComponent(() => import('./tools/RsaTool.vue'))
-  },
-  {
     id: 'uuid',
     name: 'UUID 生成',
     category: 'generate',
