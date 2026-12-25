@@ -17,16 +17,32 @@ from app.modules.apis.schemas import (
 
 TIMEOUT_SECONDS = 30.0
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
-PDF_OR_ZIP_PREFIXES = (
+BINARY_MIME_PREFIXES = (
     "image/",
     "audio/",
     "video/",
+    "font/",
     "application/pdf",
     "application/zip",
     "application/gzip",
+    "application/x-gzip",
+    "application/x-tar",
+    "application/x-7z-compressed",
+    "application/x-rar-compressed",
+    "application/vnd.rar",
     "application/octet-stream",
     "application/vnd.",
+    "application/msword",
+    "application/ms-excel",
+    "application/x-excel",
+    "application/x-xls",
+    "application/java-archive",
+    "application/epub+zip",
+    "application/wasm",
+    "application/x-shockwave-flash",
+    "application/x-msdownload",
 )
+TEXT_CONTROL_CHARS = {"\b", "\t", "\n", "\f", "\r"}
 
 
 PATH_PARAM_PATTERN = re.compile(r"(?<!\{)\{\s*([^{}\s/]+)\s*\}(?!\})")
@@ -122,13 +138,14 @@ def _is_text_body(content_type: str, raw: bytes) -> bool:
         return True
     if mime.endswith(("+json", "+xml")):
         return True
-    if mime.startswith(PDF_OR_ZIP_PREFIXES):
+    if mime.startswith(BINARY_MIME_PREFIXES):
         return False
     try:
-        raw.decode("utf-8")
-        return True
+        text = raw.decode("utf-8")
     except UnicodeDecodeError:
         return False
+    # 二进制格式偶尔也能拼成合法 UTF-8，出现 NUL 等控制字符时仍按二进制处理
+    return not any(ord(char) < 32 and char not in TEXT_CONTROL_CHARS for char in text)
 
 
 def _multipart_parts(payload: ApiSendRequest):

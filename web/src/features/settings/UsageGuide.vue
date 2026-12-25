@@ -757,7 +757,7 @@ onBeforeUnmount(() => {
               </div>
               <div class="ws-guide-row">
                 <span class="ws-guide-dot"></span>
-                <p><span class="ws-guide-strong">下载：</span>「下载」保存文本响应或二进制响应；二进制（图片、PDF、压缩包等）不显示文本预览，只显示大小 / 类型和下载按钮。</p>
+                <p><span class="ws-guide-strong">下载：</span>「下载」保存文本响应或二进制响应；文件名优先取响应头 Content-Disposition，缺少时按 URL 与 Content-Type 补全扩展名（xlsx / xls / docx / pptx / pdf / zip 等）。二进制（Excel、图片、PDF、压缩包等）不显示文本预览，只显示大小 / 类型、建议文件名和下载按钮；响应体超过 2MB 会截断并提示下载文件可能不完整。</p>
               </div>
               <div class="ws-guide-row">
                 <span class="ws-guide-dot"></span>
@@ -765,7 +765,7 @@ onBeforeUnmount(() => {
               </div>
               <div class="ws-guide-row">
                 <span class="ws-guide-dot"></span>
-                <p><span class="ws-guide-strong">放大空间：</span>请求区 / 响应区都有「放大 / 还原」按钮，可让对应区域占满右侧；请求 / 响应之间有可拖动分隔条，拖动分配高度，双击分隔条恢复自动比例；发送成功后响应区会自动放大。</p>
+                <p><span class="ws-guide-strong">放大空间：</span>请求区 / 响应区都有「放大 / 还原」按钮，可让对应区域占满右侧；请求 / 响应之间有可拖动分隔条，拖动分配高度，双击分隔条恢复自动比例；发送成功后不会自动放大响应区，仍保持请求与响应并排显示。</p>
               </div>
               <div class="ws-guide-row">
                 <span class="ws-guide-dot"></span>

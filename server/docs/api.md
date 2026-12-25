@@ -331,7 +331,7 @@ Git 历史每条提交为 `{hash, parents, author, authoredAt, subject, refs}`�
 }
 ```
 
-二进制响应时 `body` 为空字符串、`bodyBase64` 为响应字节的 base64（例如 `"AAEC//4K"`），前端据此展示下载入口；`sizeBytes` / `truncated` 按最多 2MB 截断后的实际接收字节计算。
+二进制响应时 `body` 为空字符串、`bodyBase64` 为响应字节的 base64（例如 `"AAEC//4K"`），前端据此展示下载入口并优先按响应头 `Content-Disposition`、缺失时按 URL + `Content-Type` 补全扩展名保存（Excel / Word / PPT / PDF / 压缩包等）；`sizeBytes` / `truncated` 按最多 2MB 截断后的实际接收字节计算，二进制被截断时下载文件不完整。
 
 ```json
 // GET /api/v1/apis/history
@@ -406,7 +406,7 @@ Git 历史每条提交为 `{hash, parents, author, authoredAt, subject, refs}`�
 - `groupName` 与 `environment` 只在关联项目后保存，否则置空；`groupName` 最长 32，同项目下的请求按分组展示。`auth` 支持 `none`、`environment`（跟随环境默认鉴权；新请求与 Swagger 导入的默认值）、`bearer`（`token`）、`basic`（`username` / `password`）、`apiKey`（`key` / `value`，`location` 为 `header | query`）。
 - `{{baseUrl}}`、`{{变量名}}` 替换、环境鉴权继承与自动 Token 获取由前端和 MCP 在调用 `/apis/send` 前完成；后端发送前会用 `params` 中 `location=path` 的项替换 URL 路径占位符 `{key}`（URL 编码，未提供时返回 400「缺少路径参数」），这些项不会拼接到查询串。`environment` 鉴权读取所选环境 `environments[].auth`；环境开启 `autoLogin` 时，客户端先查本地/进程 Token 缓存（浏览器为 localStorage、MCP 为进程内存，按环境配置指纹失效），过期则调用刷新地址、失败再调用登录地址，实际业务请求返回 401 时刷新/重新登录后重试一次。自动登录与刷新调用 `/apis/send` 时带 `skipHistory=true`，不写入发送历史。
 - `/apis/send` 还接受 `skipHistory`（默认 `false`）：为 `true` 时成功或失败都不写发送历史；`files` 最多 20 个、单文件 base64 上限约 30M 字符；`formData` 为文本表单字段列表。
-- 后端只允许 http/https，超时 30 秒，响应体最多返回 2MB（`truncated=true`）；不会携带工作台登录 Cookie。
+- 后端只允许 http/https，超时 30 秒，响应体最多返回 2MB（`truncated=true`）；不会携带工作台登录 Cookie。文本 / 二进制按 Content-Type 与字节内容判断：`text/*`、JSON / XML / YAML / CSV 等按文本返回；图片、音视频、字体、`application/pdf`、`application/vnd.*`（Excel / Word / PPT 等 Office 文档）、压缩包、`application/octet-stream` 以及含 NUL 等控制字符的未知二进制按二进制 base64 返回。
 - 每次成功或失败发送都会写入发送历史（`skipHistory=true` 除外）；`snapshot` 为可选请求快照（前端与 MCP 会传，独立调用可省略，服务端会用本次 method/url/params/headers/body 等兜底）。快照不保存文件内容，恢复历史后文件字段需重新选择。每个用户只保留最近 100 条历史。
 - Swagger 导入生成的请求 `source=SWAGGER`，默认 `auth.type=environment`，按「方法 + 路径」匹配同步；`tags[0]` 写入 `groupName`；导入路径保留原始末尾斜杠（适配 Django 等要求 trailing slash 的接口）；OpenAPI `multipart/form-data` 或 Swagger 2.0 `formData` 参数会生成 `formFields`（`format: binary` / `type: file` 标为文件）。同时保留接口文档：操作 `description`、path / query / header / cookie 参数说明（类型、必填、默认值、枚举、示例，Markdown 原文不清洗）、请求体说明与字段说明（含嵌套对象 / 数组展开，最多 200 个字段、6 层嵌套）、请求体示例与响应说明 / 字段 / 示例，并写到 `docs` 及 `params` / `headers` / `formFields` 的 `description`。`sync=true` 时覆盖规格字段、分组与 `docs`，保留已选环境与认证设置，并删除该项目下文档中已不存在的 SWAGGER 导入记录（计入 `removed`，name 在 `removedNames` 返回；手动创建请求不受影响）；规格与文档无变化的接口不改写、不计入 `updated`（计入 `skipped`），只有实际变化的接口刷新 `updatedAt`，并在响应的 `updatedNames` 里返回（新建接口在 `createdNames` 返回）；同时记录接口在文档中的顺序 `sourceOrder`（从 0 开始，手动创建为空；仅顺序变化不计入 `updated` 但会静默保存），控制台默认按该顺序展示（同步标记层级：新增在前、已更新其次），`sync=false` 时已存在请求跳过且不删除也不更新顺序。
 - 从地址拉取 Swagger 时复用项目环境鉴权：优先使用 `environment` 指定的环境（不传时按 `sourceUrl` 匹配环境 URL 前缀）；`bearer` 使用 `auth.token` 或开启 `autoLogin` 时由服务端调用登录地址获取 Token，`basic` 使用 `username` / `password`，`apiKey` 按 `location` 写入 header 或 query。鉴权字段、登录地址与登录请求体支持 `{{变量}}` 与 `{{baseUrl}}`；拉取仍返回 401/403 时会提示检查环境的默认鉴权与自动登录配置。生成的请求默认环境使用 `environment`（未传时取项目首个带 URL 的环境）。

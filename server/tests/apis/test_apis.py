@@ -303,6 +303,22 @@ class _EchoHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(payload)
             return
+        if parts.path == "/excel":
+            payload = b"PK\x03\x04\x14\x00\x00\x00\x08" + bytes(range(16))
+            self.send_response(200)
+            self.send_header(
+                "Content-Type",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+            self.send_header(
+                "Content-Disposition",
+                "attachment; filename=\"fallback.xlsx\"; "
+                "filename*=UTF-8''%E5%9F%B9%E8%AE%AD%E8%AE%B0%E5%BD%95.xlsx",
+            )
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         response = json.dumps(
             {
                 "method": self.command,
@@ -1494,6 +1510,41 @@ async def test_send_form_data_binary_and_history(client, echo_server):
         [0, 1, 2, 255, 254, 10]
     )
     assert binary_body["statusCode"] == 200
+
+    excel = await client.post(
+        f"{PREFIX}/apis/send",
+        json={
+            "method": "GET",
+            "url": f"{echo_server}/excel",
+            "params": [],
+            "headers": [],
+            "bodyType": "none",
+            "body": "",
+        },
+    )
+    assert excel.status_code == 200
+    excel_body = excel.json()
+    assert excel_body["body"] == ""
+    assert base64.b64decode(excel_body["bodyBase64"]) == (
+        b"PK\x03\x04\x14\x00\x00\x00\x08" + bytes(range(16))
+    )
+    excel_headers = {
+        item["key"].lower(): item["value"] for item in excel_body["headers"]
+    }
+    assert excel_headers["content-type"] == (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    assert "filename*=UTF-8''" in excel_headers["content-disposition"]
+
+
+def test_response_binary_text_detection():
+    sheet = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    assert executor._is_text_body(sheet, b"PK\x03\x04") is False
+    assert executor._is_text_body("application/vnd.ms-excel", b"abc") is False
+    assert executor._is_text_body("application/octet-stream", b"abc") is False
+    assert executor._is_text_body("application/x-unknown", b"abc\x00def") is False
+    assert executor._is_text_body("application/x-unknown", b"plain utf-8") is True
+    assert executor._is_text_body("text/csv; charset=gbk", "姓名".encode("gbk")) is True
 
 
 async def test_send_skip_history_and_environment_auth(client, echo_server):

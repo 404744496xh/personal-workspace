@@ -595,7 +595,7 @@ function revealResponse(): void {
   if (isNarrowView()) {
     mobilePane.value = 'response'
   } else if (focusPane.value === 'request') {
-    focusPane.value = 'response'
+    focusPane.value = 'split'
   }
 }
 
@@ -1999,11 +1999,7 @@ async function send(): Promise<void> {
     response.value = result
     if (result.statusCode >= 200 && result.statusCode < 400) {
       responseCollapsed.value = false
-      if (isNarrowView()) {
-        mobilePane.value = 'response'
-      } else {
-        focusPane.value = 'response'
-      }
+      if (isNarrowView()) mobilePane.value = 'response'
     }
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {

@@ -235,37 +235,92 @@ const findCountLabel = computed(() => {
   return `${findIndex.value + 1}/${findTotal.value}`
 })
 
+const MIME_EXTENSIONS: Record<string, string> = {
+  'application/json': 'json',
+  'application/problem+json': 'json',
+  'application/xml': 'xml',
+  'text/xml': 'xml',
+  'text/csv': 'csv',
+  'text/html': 'html',
+  'text/plain': 'txt',
+  'text/markdown': 'md',
+  'application/pdf': 'pdf',
+  'application/zip': 'zip',
+  'application/gzip': 'gz',
+  'application/x-gzip': 'gz',
+  'application/x-tar': 'tar',
+  'application/x-7z-compressed': '7z',
+  'application/x-rar-compressed': 'rar',
+  'application/vnd.rar': 'rar',
+  'application/msword': 'doc',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-powerpoint': 'ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.oasis.opendocument.spreadsheet': 'ods',
+  'application/vnd.oasis.opendocument.text': 'odt',
+  'application/vnd.oasis.opendocument.presentation': 'odp',
+  'application/rtf': 'rtf',
+  'text/rtf': 'rtf',
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/bmp': 'bmp',
+  'image/svg+xml': 'svg',
+  'image/x-icon': 'ico',
+  'image/tiff': 'tif',
+  'audio/mpeg': 'mp3',
+  'audio/wav': 'wav',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm'
+}
+
+function safelyDecodeURI(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
+function dispositionFilename(disposition: string): string {
+  if (!disposition) return ''
+  const extended = /filename\*\s*=\s*([^;]+)/i.exec(disposition)
+  if (extended) {
+    const raw = extended[1].trim().replace(/^"|"$/g, '')
+    const parts = raw.split("'")
+    const encoded = parts.length >= 3 ? parts.slice(2).join("'") : raw
+    const decoded = safelyDecodeURI(encoded).trim()
+    if (decoded) return decoded
+  }
+  const plain = /filename\s*=\s*(?:"((?:\\.|[^"])*)"|([^;]+))/i.exec(disposition)
+  const raw = (plain?.[1] ?? plain?.[2] ?? '').trim()
+  if (!raw) return ''
+  return raw.includes('%') ? safelyDecodeURI(raw) : raw
+}
+
 const downloadName = computed(() => {
   const response = props.response
   if (!response) return 'response'
   const type = contentType.value.split(';')[0].trim().toLowerCase()
-  const extMap: Record<string, string> = {
-    'application/json': 'json',
-    'application/xml': 'xml',
-    'text/xml': 'xml',
-    'text/csv': 'csv',
-    'text/html': 'html',
-    'text/plain': 'txt',
-    'application/pdf': 'pdf',
-    'image/png': 'png',
-    'image/jpeg': 'jpg',
-    'image/gif': 'gif',
-    'image/svg+xml': 'svg',
-    'application/zip': 'zip'
+  const ext = MIME_EXTENSIONS[type] ?? (isBinary.value ? 'bin' : 'txt')
+  let name = dispositionFilename(findHeader(response.headers, 'content-disposition'))
+  if (!name) {
+    try {
+      const parser = new URL(response.url)
+      const segment = parser.pathname.split('/').filter(Boolean).pop()
+      if (segment) name = safelyDecodeURI(segment)
+    } catch {
+      // Keep the default name.
+    }
   }
-  let name = 'response'
-  try {
-    const parser = new URL(response.url)
-    const segment = parser.pathname.split('/').filter(Boolean).pop()
-    if (segment) name = decodeURIComponent(segment)
-  } catch {
-    // Keep the default name.
-  }
-  name = name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 120) || 'response'
-  if (!/\.[a-z0-9]{1,8}$/i.test(name)) {
-    const ext = extMap[type] ?? (isBinary.value ? 'bin' : 'txt')
-    name = `${name}.${ext}`
-  }
+  name = (name || 'response')
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/^[\s.]+|[\s.]+$/g, '')
+    .slice(0, 120) || 'response'
+  if (!/\.[a-z0-9]{1,8}$/i.test(name)) name = `${name}.${ext}`
   return name
 })
 
@@ -298,7 +353,10 @@ function downloadResponse(): void {
   const anchor = document.createElement('a')
   anchor.href = url
   anchor.download = downloadName.value
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
   anchor.click()
+  anchor.remove()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
@@ -733,7 +791,7 @@ onBeforeUnmount(() => {
             class="ws-api-response__binary flex flex-col items-start gap-3 rounded-xl border border-black/[0.06] bg-black/[0.02] px-4 py-3 text-[12px] text-[#52525b] dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-[#a1a1a1]"
           >
             <p>
-              二进制响应（{{ formatBytes(response.sizeBytes) }}）<template v-if="contentType"> · {{ contentType }}</template>，不支持文本预览。
+              二进制响应（{{ formatBytes(response.sizeBytes) }}）<template v-if="contentType"> · {{ contentType }}</template>，无法文本预览，可下载为 <span class="font-medium text-[#18181b] dark:text-[#ededed]">{{ downloadName }}</span>。
             </p>
             <Button variant="secondary" size="sm" class="h-8 min-h-8" @click="downloadResponse">下载文件</Button>
           </div>
@@ -753,7 +811,7 @@ onBeforeUnmount(() => {
           <p
             v-if="response.truncated"
             class="mt-3 rounded-lg bg-[#d97706]/[0.08] px-3 py-2 text-[11px] text-[#b45309] dark:bg-[#fbbf24]/[0.10] dark:text-[#fcd34d]"
-          >响应体超过 2MB，仅展示前 2MB 内容。</p>
+          >{{ isBinary ? '响应体超过 2MB，已截断，下载文件可能无法正常打开。' : '响应体超过 2MB，仅展示前 2MB 内容。' }}</p>
         </div>
 
         <div v-else class="ws-api-response__headers p-2">
