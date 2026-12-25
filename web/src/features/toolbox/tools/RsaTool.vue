@@ -49,6 +49,16 @@ const placeholder = computed(() => (
   generating.value ? `正在生成 ${keySize.value} 位 RSA 密钥…` : '密钥会显示在这里'
 ))
 
+const commands = computed(() => {
+  const privateCommand = privateFormat.value === 'pkcs1'
+    ? `openssl genrsa -traditional -out rsa_private_key.pem ${keySize.value}`
+    : `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:${keySize.value} -out rsa_private_key.pem`
+  const publicCommand = publicFormat.value === 'pkcs1'
+    ? 'openssl rsa -in rsa_private_key.pem -RSAPublicKey_out -out rsa_public_key.pem'
+    : 'openssl rsa -in rsa_private_key.pem -pubout -out rsa_public_key.pem'
+  return `${privateCommand}\n${publicCommand}`
+})
+
 async function generate(): Promise<void> {
   const seq = ++requestSeq
   generating.value = true
@@ -140,8 +150,15 @@ watch(keySize, () => {
       </ResultPane>
     </div>
 
+    <ResultPane
+      label="对应命令（OpenSSL）"
+      :text="commands"
+      height-class="min-h-0"
+      max-height-class="max-h-none"
+    />
+
     <p class="text-[11.5px] leading-relaxed text-[#52525b] dark:text-[#a1a1a1]">
-      密钥与 <code class="rounded bg-black/[0.05] px-1 py-px font-mono text-[10.5px] dark:bg-white/[0.08]">openssl genrsa</code> / <code class="rounded bg-black/[0.05] px-1 py-px font-mono text-[10.5px] dark:bg-white/[0.08]">openssl rsa -pubout</code> 生成的标准 PEM 通用：默认 PKCS#8 私钥 + SPKI 公钥，私钥和公钥可分别切到 PKCS#1 以匹配旧版 OpenSSL / PHP 等；切换格式只改变编码，不会更换密钥。密钥在浏览器本地生成（Web Crypto），不会上传服务器；请妥善保管私钥，不要提交到代码仓库。
+      命令会随所选密钥长度与私钥 / 公钥格式更新（OpenSSL 3；旧版 OpenSSL 1.1 的 <code class="rounded bg-black/[0.05] px-1 py-px font-mono text-[10.5px] dark:bg-white/[0.08]">openssl rsa</code> 默认输出传统 PKCS#1 格式）。切换格式只改变 PEM 编码，不会更换密钥；密钥在浏览器本地生成（Web Crypto），不会上传服务器，请妥善保管私钥，不要提交到代码仓库。
     </p>
   </div>
 </template>
