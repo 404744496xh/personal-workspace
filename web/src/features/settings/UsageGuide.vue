@@ -39,7 +39,7 @@ const SECTIONS: GuideSection[] = [
     id: 'projects',
     title: '项目与环境',
     summary: '状态时间线、模块标签、环境 URL / 变量 / 鉴权与关联仓库',
-    keywords: '项目 状态 时间线 归档 维护中 标签 模块 环境 URL 变量 鉴权 默认鉴权 自动登录 Token 仓库 Git AGENTS Wiki Skill 项目卡片 Swagger 不参与汇报'
+    keywords: '项目 状态 时间线 归档 维护中 标签 模块 项目标签 工作 学习 个人 环境 URL 变量 鉴权 默认鉴权 自动登录 Token 仓库 Git AGENTS Wiki Skill 项目卡片 Swagger 汇报'
   },
   {
     id: 'notebook',
@@ -456,11 +456,11 @@ onBeforeUnmount(() => {
               </div>
               <div class="ws-guide-row">
                 <span class="ws-guide-dot"></span>
-                <p><span class="ws-guide-strong">状态与时间线：</span>项目状态为未开始、开发中、测试中、已上线、维护中、已归档；已上线与维护中都属于进行中。每次切换状态会追加一段阶段时间线，可编辑每段开始日期，误操作可删除阶段回退。已归档项目默认折叠，可展开查看；已归档和勾选「不参与汇报」的项目不进入周报 / 月报 / 年终总结。</p>
+                <p><span class="ws-guide-strong">状态与时间线：</span>项目状态为未开始、开发中、测试中、已上线、维护中、已归档；已上线与维护中都属于进行中。每次切换状态会追加一段阶段时间线，可编辑每段开始日期，误操作可删除阶段回退。已归档项目默认折叠，可展开查看；已归档项目不进入周报 / 月报 / 年终总结，未归档项目需打上「工作」标签才会进入报告。</p>
               </div>
               <div class="ws-guide-row">
                 <span class="ws-guide-dot"></span>
-                <p><span class="ws-guide-strong">标签与模块：</span>模块也是待办、文档、图上的分类标签，最多 20 个；重命名模块会同步更新该项目下待办 / 文档 / 图中的标签。项目标签用于项目卡片的轻量标记，最多 10 个。</p>
+                <p><span class="ws-guide-strong">标签与模块：</span>模块也是待办、文档、图上的分类标签，最多 20 个；重命名模块会同步更新该项目下待办 / 文档 / 图中的标签。项目标签用于项目卡片的轻量标记，最多 10 个，如 工作 / 学习 / 个人；只有带「工作」标签的项目会进入周报 / 月报 / 年终总结。</p>
               </div>
               <div class="ws-guide-row">
                 <span class="ws-guide-dot"></span>
@@ -883,7 +883,7 @@ onBeforeUnmount(() => {
               </div>
               <div class="ws-guide-row">
                 <span class="ws-guide-dot"></span>
-                <p><span class="ws-guide-strong">模板与口径：</span>在「设置 → 报告」的「基本设置 / 报告模板」页签中配置报告人姓名、团队名称、通用写作要求，以及周报 / 月报 / 年终总结模板（留空使用内置模板）；不参与汇报的项目和已归档项目会自动排除；报告统计按带时区的时间过滤。</p>
+                <p><span class="ws-guide-strong">模板与口径：</span>在「设置 → 报告」的「基本设置 / 报告模板」页签中配置报告人姓名、团队名称、通用写作要求，以及周报 / 月报 / 年终总结模板（留空使用内置模板）；只收录带「工作」标签的项目，学习 / 个人等项目与已归档项目会自动排除；报告统计按带时区的时间过滤。</p>
               </div>
               <div class="ws-guide-row">
                 <span class="ws-guide-dot"></span>

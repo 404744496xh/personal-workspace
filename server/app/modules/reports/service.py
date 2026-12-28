@@ -1,6 +1,6 @@
 """AI 报告生成。
 
-素材口径与插件一致：归档 / 不参与汇报的项目整体排除，历史报告不作为素材，
+素材口径：归档 / 未打「工作」标签的项目整体排除，历史报告不作为素材，
 但会取上一期报告的「下期计划」作为对照与承接依据；学习笔记不进入工作素材。
 新增按创建时间、完成按完成时间、不用处理按标记时间统计。
 HTTP 生成不落库，前端拿到内容后自己保存；只有定时任务会写文档。
@@ -19,6 +19,7 @@ from app.core.errors import ApiError
 from app.modules.auth.models import User
 from app.modules.notes.models import Note
 from app.modules.projects.models import Project, ProjectGitHistory
+from app.modules.projects.service import REPORT_PROJECT_TAG
 from app.modules.projects.status import normalize_status, status_of
 from app.modules.reports.defaults import (
     MONTH_TEMPLATE,
@@ -338,17 +339,18 @@ def build_prompt(
     previous_plan: str = "",
     excluded_todo_names: set[str] | frozenset[str] = frozenset(),
 ) -> str:
-    archived = {
+    excluded = {
         project.name
         for project in projects
-        if status_of(project) == "ARCHIVED" or project.report_excluded
+        if status_of(project) == "ARCHIVED"
+        or REPORT_PROJECT_TAG not in (project.tags or [])
     }
-    active_projects = [project for project in projects if project.name not in archived]
+    active_projects = [project for project in projects if project.name not in excluded]
     project_titles = [project.title for project in projects]
     report_todos: list[Todo] = []
     meta_todo_projects: set[str] = set()
     for todo in todos:
-        if todo.project is not None and todo.project in archived:
+        if todo.project is not None and todo.project in excluded:
             continue
         if todo.name in excluded_todo_names or _is_report_meta_title(
             todo.title, project_titles
@@ -361,7 +363,7 @@ def build_prompt(
         note
         for note in notes
         if not _is_report_title(note.title)
-        and (note.project is None or note.project not in archived)
+        and (note.project is None or note.project not in excluded)
     ]
     if previous_plan:
         previous_plan = _filter_previous_plan(previous_plan, project_titles)
@@ -490,8 +492,8 @@ def build_prompt(
         rank_status = STATUS_LABELS.get(status_of(project), status_of(project))
         line = (
             f"{index}. {project.title}｜{rank_status}"
-            f"｜标签：{'、'.join(project.modules) if project.modules else '无'}"
-            f"｜标记：{'、'.join(project.tags) if project.tags else '无'}"
+            f"｜模块：{'、'.join(project.modules) if project.modules else '无'}"
+            f"｜标签：{'、'.join(project.tags) if project.tags else '无'}"
         )
         done = sum(
             1 for todo in report_todos if todo.project == project.name and todo.completed

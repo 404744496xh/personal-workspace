@@ -1,14 +1,28 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import Button from './ui/Button.vue'
 import Input from './ui/Input.vue'
 
+const props = withDefaults(defineProps<{ max?: number; presets?: string[] }>(), {
+  max: 20,
+  presets: () => []
+})
 const modules = defineModel<string[]>({ default: () => [] })
 const emit = defineEmits<{ rename: [from: string, to: string] }>()
 const draft = ref('')
 const error = ref('')
 const editingIndex = ref<number | null>(null)
 const editValue = ref('')
+
+function addPreset(name: string): void {
+  if (modules.value.includes(name)) return
+  if (modules.value.length >= props.max) {
+    error.value = `标签最多 ${props.max} 个`
+    return
+  }
+  modules.value.push(name)
+  error.value = ''
+}
 
 function add(): boolean {
   const names = draft.value
@@ -21,8 +35,8 @@ function add(): boolean {
       return false
     }
     if (modules.value.includes(name)) continue
-    if (modules.value.length >= 20) {
-      error.value = '标签最多 20 个'
+    if (modules.value.length >= props.max) {
+      error.value = `标签最多 ${props.max} 个`
       return false
     }
     modules.value.push(name)
@@ -82,11 +96,22 @@ function commit(): boolean {
   return add()
 }
 
+const unusedPresets = computed(() => props.presets.filter((item) => !modules.value.includes(item)))
+
 defineExpose({ commit })
 </script>
 
 <template>
   <div class="ws-module-editor flex flex-col gap-2">
+    <div v-if="unusedPresets.length" class="flex flex-wrap items-center gap-1.5">
+      <button
+        v-for="preset in unusedPresets"
+        :key="preset"
+        type="button"
+        class="rounded-full border border-dashed border-black/15 px-2.5 py-0.5 text-[12px] text-[#52525b] transition-colors hover:border-black/30 hover:text-[#18181b] dark:border-white/20 dark:text-[#a1a1a1] dark:hover:border-white/40 dark:hover:text-[#ededed]"
+        @click="addPreset(preset)"
+      >+ {{ preset }}</button>
+    </div>
     <div v-if="modules.length" class="ws-chips flex flex-wrap gap-2">
       <span
         v-for="(item, index) in modules"

@@ -124,6 +124,8 @@ function toTimeline(project: Project | null): TimelineRow[] {
 
 const title = ref(props.project?.title ?? '')
 const modules = ref<string[]>(props.project ? [...props.project.modules] : [])
+const tags = ref<string[]>(props.project ? [...props.project.tags] : [])
+const PROJECT_TAG_PRESETS = ['工作', '学习', '个人']
 const status = ref<ProjectStatus>(
   props.project ? projectStatusOf(props.project) : DEFAULT_PROJECT_STATUS)
 const timeline = ref<TimelineRow[]>(toTimeline(props.project))
@@ -272,9 +274,9 @@ function addEnvironmentVariable(item: EnvironmentDraft): void {
 function removeEnvironmentVariable(item: EnvironmentDraft, index: number): void {
   item.variables.splice(index, 1)
 }
-const reportExcluded = ref(props.project?.reportExcluded === true)
 const swaggerUrl = ref(props.project?.swaggerUrl ?? '')
 const editor = ref<InstanceType<typeof ModuleEditor> | null>(null)
+const tagsEditor = ref<InstanceType<typeof ModuleEditor> | null>(null)
 const localError = ref('')
 
 watch(status, (next) => {
@@ -339,6 +341,7 @@ function onModuleRename(from: string, to: string): void {
 
 function submit(): void {
   if (!(editor.value?.commit() ?? true)) return
+  if (!(tagsEditor.value?.commit() ?? true)) return
   const titleValue = title.value.trim()
   if (!titleValue) {
     localError.value = '请输入项目名称'
@@ -479,8 +482,7 @@ function submit(): void {
     environments: environmentPayload,
     swaggerUrl: swaggerUrlValue,
     repos: repoPayload,
-    tags: props.project?.tags ?? [],
-    reportExcluded: reportExcluded.value
+    tags: [...tags.value]
   }
   if (props.project) {
     payload.statusHistory = timeline.value.map((row) => ({
@@ -501,8 +503,20 @@ function submit(): void {
       </label>
 
       <div class="ws-field flex flex-col gap-1.5">
-        <span class="text-[12px] font-medium text-[#52525b] dark:text-[#a1a1a1]">标签</span>
+        <span class="text-[12px] font-medium text-[#52525b] dark:text-[#a1a1a1]">模块标签</span>
         <ModuleEditor ref="editor" v-model="modules" @rename="onModuleRename" />
+        <span class="text-[12px] text-[#52525b] dark:text-[#a1a1a1]">用于待办、文档、图的归类</span>
+      </div>
+
+      <div class="ws-field flex flex-col gap-1.5">
+        <span class="text-[12px] font-medium text-[#52525b] dark:text-[#a1a1a1]">项目标签</span>
+        <ModuleEditor
+          ref="tagsEditor"
+          v-model="tags"
+          :max="10"
+          :presets="PROJECT_TAG_PRESETS"
+        />
+        <span class="text-[12px] text-[#52525b] dark:text-[#a1a1a1]">如 工作 / 学习 / 个人；只有带「工作」标签的项目才会进入周报 / 月报 / 年终总结，已归档项目自动排除</span>
       </div>
 
       <label class="ws-field flex flex-col gap-1.5">
@@ -599,14 +613,6 @@ function submit(): void {
       <label class="ws-field flex flex-col gap-1.5">
         <span class="text-[12px] font-medium text-[#52525b] dark:text-[#a1a1a1]">备注</span>
         <Textarea v-model="note" maxlength="2000" rows="3" placeholder="项目目标、当前阶段或风险"></Textarea>
-      </label>
-
-      <label class="ws-field flex items-start gap-2 rounded-[12px] bg-black/[0.03] px-3 py-2 dark:bg-white/[0.04]">
-        <Checkbox v-model="reportExcluded" class="mt-0.5 h-4 w-4" />
-        <span class="flex flex-col">
-          <span class="text-[13px] font-medium">不参与汇报</span>
-          <span class="text-[12px] text-[#52525b] dark:text-[#a1a1a1]">勾选后，该项目的待办、文档、阶段与进度都不进入周报 / 月报 / 年终总结；已归档项目会自动排除，无需勾选</span>
-        </span>
       </label>
 
       <div class="ws-field flex flex-col gap-2">

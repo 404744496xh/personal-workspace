@@ -50,7 +50,7 @@ from app.modules.notes.models import Note, NoteTemplateSet
 from app.modules.notes.service import list_notes
 from app.modules.projects.models import Project, ProjectAgents, ProjectGitHistory
 from app.modules.projects.schemas import ProjectEnvironmentAuth, default_environments
-from app.modules.projects.service import list_projects
+from app.modules.projects.service import REPORT_PROJECT_TAG, list_projects
 from app.modules.projects.views import project_view
 from app.modules.settings.models import WorkspaceSettings
 from app.modules.settings.service import get_settings
@@ -645,9 +645,8 @@ async def import_zip(
                 environments=_import_environments(record),
                 swagger_url=str(record.get("swaggerUrl") or "").strip()[:2048] or None,
                 repos=project_repos.get(new, []),
-                tags=[str(item) for item in record.get("tags") or []][:10],
+                tags=_import_project_tags(record),
                 source="AGENT" if record.get("source") == "AGENT" else "USER",
-                report_excluded=bool(record.get("reportExcluded")),
             )
         )
     await session.commit()
@@ -1048,6 +1047,19 @@ def _import_auth(value) -> dict:
     except ValueError:
         return normalize_auth(None)
     return normalize_auth(auth)
+
+
+def _import_project_tags(record: dict) -> list[str]:
+    tags = [str(item) for item in record.get("tags") or []][:10]
+    # 兼容旧备份：旧版用 reportExcluded 表示是否进入报告，这里换算成「工作」标签
+    if "reportExcluded" not in record:
+        return tags
+    if record.get("reportExcluded"):
+        if not tags:
+            tags.append("个人")
+    elif REPORT_PROJECT_TAG not in tags and len(tags) < 10:
+        tags.append(REPORT_PROJECT_TAG)
+    return tags
 
 
 def _import_environments(record: dict) -> list[dict]:

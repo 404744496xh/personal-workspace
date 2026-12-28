@@ -28,7 +28,7 @@ async def generate_report(
     owner: str = Depends(current_owner),
     session: AsyncSession = Depends(get_session),
 ) -> ReportResponse:
-    """按项目汇总生成报告正文，返回 `{title, content, todo}`，不落库（前端自行保存）。body `{view, start, end, modelId?}`：`view` 为 `week|month|year`；`modelId` 可临时指定模型，否则使用设置中 report 功能的模型 / 当前模型。周报 / 月报会读取上一期报告标题对应文档的「下周 / 下月工作计划」章节作为承接依据；只统计 `purpose=work` 文档，自动排除归档 / 不参与汇报的项目与「写周报 / 年终总结」等事务性待办。"""
+    """按项目汇总生成报告正文，返回 `{title, content, todo}`，不落库（前端自行保存）。body `{view, start, end, modelId?}`：`view` 为 `week|month|year`；`modelId` 可临时指定模型，否则使用设置中 report 功能的模型 / 当前模型。周报 / 月报会读取上一期报告标题对应文档的「下周 / 下月工作计划」章节作为承接依据；只统计 `purpose=work` 文档，自动排除归档 / 未打「工作」标签的项目与「写周报 / 年终总结」等事务性待办。"""
     return await _generate_report(payload, owner, session)
 
 

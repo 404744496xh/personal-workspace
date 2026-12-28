@@ -31,7 +31,7 @@ async def list_projects(
     owner: str = Depends(current_owner),
     session: AsyncSession = Depends(get_session),
 ) -> list[ProjectView]:
-    """返回当前用户的全部项目，按创建时间升序。每项包含模块标签、状态与阶段历史、环境配置（URL / 变量 / 默认鉴权 / 自动登录）、仓库列表、标签、`swaggerUrl` 与 `reportExcluded`。"""
+    """返回当前用户的全部项目，按创建时间升序。每项包含模块标签、状态与阶段历史、环境配置（URL / 变量 / 默认鉴权 / 自动登录）、仓库列表、项目标签（报告只收录带「工作」标签的项目）与 `swaggerUrl`。"""
     return [project_view(item) for item in await service.list_projects(session, owner)]
 
 

@@ -227,10 +227,11 @@ class ProjectView(ApiModel):
     environments: list[ProjectEnvironment] = Field(default_factory=list, description="环境配置列表")
     swagger_url: str | None = Field(default=None, description="项目保留的 Swagger / OpenAPI 同步地址")
     repos: list[Repository] = Field(default_factory=list, description="关联代码仓库列表")
-    tags: list[str] = Field(description="标签列表")
+    tags: list[str] = Field(
+        description="项目标签列表（如 工作 / 学习 / 个人）；报告只收录带「工作」标签的项目"
+    )
     status_history: list[StatusChangeView] = Field(description="阶段历史（按时间顺序）")
     source: str = Field(description="来源：USER / AGENT / 导入")
-    report_excluded: bool = Field(description="是否从报告中排除该项目")
 
 
 class StatusChangeRequest(ApiModel):
@@ -255,7 +256,7 @@ class ProjectUpsertRequest(ApiModel):
                     }
                 ],
                 "swaggerUrl": "/swagger/?format=openapi",
-                "tags": ["重点"],
+                "tags": ["工作"],
             }
         }
     )
@@ -279,8 +280,11 @@ class ProjectUpsertRequest(ApiModel):
         default=None, max_length=2048, description="Swagger / OpenAPI 同步地址：/ 开头、含 {{变量}} 或 http(s):// 完整地址"
     )
     repos: list[Repository] | None = Field(default=None, max_length=10, description="关联代码仓库列表，最多 10 个")
-    tags: list[str] | None = Field(default=None, max_length=10, description="项目标签，最多 10 个，单个最长 32")
-    report_excluded: bool | None = Field(default=None, description="是否从 AI 报告中排除该项目")
+    tags: list[str] | None = Field(
+        default=None,
+        max_length=10,
+        description="项目标签，最多 10 个，单个最长 32；报告只收录带「工作」标签的项目",
+    )
     owner: str | None = Field(default=None, max_length=64, description="保留字段，服务端以当前登录身份为准")
     source: Literal["USER", "AGENT"] | None = Field(default=None, description="来源：USER / AGENT")
 

@@ -32,6 +32,9 @@ from app.modules.todos.models import Todo
 from app.modules.wiki.models import ProjectWiki
 from app.shared.text import normalize_source
 
+# 只有带这个标签的项目才进入 AI 报告（周报 / 月报 / 年终总结）
+REPORT_PROJECT_TAG = "工作"
+
 
 def normalize_modules(modules: list[str] | None) -> list[str]:
     if not modules:
@@ -186,7 +189,6 @@ async def create_project(
         repos=normalize_repos(payload.repos),
         tags=normalize_tags(payload.tags),
         source=normalize_source(payload.source),
-        report_excluded=bool(payload.report_excluded),
     )
     session.add(project)
     await session.commit()
@@ -227,8 +229,6 @@ async def update_project(
         project.repos = normalize_repos(payload.repos)
     if payload.tags is not None:
         project.tags = normalize_tags(payload.tags)
-    if payload.report_excluded is not None:
-        project.report_excluded = payload.report_excluded
 
     await _clear_removed_module_refs(session, owner, name, previous_modules, project.modules)
     if not previous_repos and project.repos:

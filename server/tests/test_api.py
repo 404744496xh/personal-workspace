@@ -24,7 +24,8 @@ async def test_create_project_defaults(client):
     assert body["status"] == "NOT_STARTED"
     assert body["modules"] == []
     assert body["source"] == "USER"
-    assert body["reportExcluded"] is False
+    assert body["tags"] == []
+    assert "reportExcluded" not in body
     assert len(body["statusHistory"]) == 1
     assert body["statusHistory"][0]["status"] == "NOT_STARTED"
 

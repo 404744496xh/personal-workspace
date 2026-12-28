@@ -797,9 +797,8 @@ def test_report_prompt_includes_git_commits():
         status_history=[],
         note=None,
         environments=[],
-        tags=[],
+        tags=["工作"],
         source="USER",
-        report_excluded=False,
     )
     history = ProjectGitHistory(
         name="g1",

@@ -85,7 +85,7 @@
     {"name": "生产环境", "url": "https://api.example.com", "variables": []}
   ],
   "swaggerUrl": "/swagger/?format=openapi",
-  "tags": ["重点"]
+  "tags": ["工作"]
 }
 ```
 

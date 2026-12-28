@@ -185,3 +185,16 @@ async def test_auto_backup_settings_normalized(client):
     assert body["autoBackupEnabled"] is True
     assert body["autoBackupTime"] == "03:00"
     assert body["autoBackupKeep"] == 7
+
+
+def test_import_project_tags_maps_legacy_report_excluded():
+    from app.modules.backup.service import _import_project_tags
+
+    assert _import_project_tags({"tags": [], "reportExcluded": False}) == ["工作"]
+    assert _import_project_tags({"tags": [], "reportExcluded": True}) == ["个人"]
+    assert _import_project_tags({"tags": ["学习"], "reportExcluded": True}) == ["学习"]
+    assert _import_project_tags({"tags": ["工作", "学习"], "reportExcluded": False}) == [
+        "工作",
+        "学习",
+    ]
+    assert _import_project_tags({"tags": ["工作"]}) == ["工作"]

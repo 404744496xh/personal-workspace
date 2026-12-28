@@ -104,7 +104,7 @@ async def test_report_generate_includes_previous_plan_and_skips_study_notes(
     assert "英语学习" not in prompt
 
 
-def _project(name: str, title: str):
+def _project(name: str, title: str, tags: list[str] | None = None, status: str = "MAINTENANCE"):
     from app.modules.projects.models import Project
 
     return Project(
@@ -112,13 +112,12 @@ def _project(name: str, title: str):
         owner="tester",
         title=title,
         modules=[],
-        status="MAINTENANCE",
+        status=status,
         status_history=[],
         note=None,
         environments=[],
-        tags=[],
+        tags=["工作"] if tags is None else list(tags),
         source="USER",
-        report_excluded=False,
     )
 
 
@@ -197,6 +196,45 @@ def test_report_prompt_excludes_configured_report_todo_name():
     )
     assert "团队例行事务" not in prompt
     assert "报销差旅" in prompt
+
+
+def test_report_prompt_only_includes_work_tagged_projects():
+    work_project = _project("p-work", "培训系统")
+    study_project = _project("p-study", "学习项目", tags=["学习"])
+    personal_project = _project("p-personal", "个人项目", tags=["个人"])
+    untagged_project = _project("p-none", "未打标项目", tags=[])
+    archived_project = _project("p-archived", "归档项目", status="ARCHIVED")
+    todos = [
+        _todo("t1", "上线考试模块", "p-work"),
+        _todo("t2", "学习 RAG", "p-study"),
+        _todo("t3", "写个人脚本", "p-personal"),
+        _todo("t4", "未打标杂事", "p-none"),
+        _todo("t5", "归档收尾", "p-archived"),
+    ]
+    prompt = report.build_prompt(
+        "week",
+        date(2026, 12, 14),
+        date(2026, 12, 20),
+        "张三",
+        "",
+        todos,
+        [work_project, study_project, personal_project, untagged_project, archived_project],
+        [],
+        [],
+    )
+    assert "培训系统" in prompt
+    assert "上线考试模块" in prompt
+    for excluded_text in (
+        "学习项目",
+        "学习 RAG",
+        "个人项目",
+        "写个人脚本",
+        "未打标项目",
+        "未打标杂事",
+        "归档项目",
+        "归档收尾",
+    ):
+        assert excluded_text not in prompt
 
 
 async def test_report_todo_name_prefers_open_matching_todo(app, client):

@@ -147,6 +147,7 @@ function matchesProjectFilters(project: Project): boolean {
     project.title,
     project.note ?? '',
     ...project.modules,
+    ...project.tags,
     ...(project.environments ?? []).flatMap((item) => [item.name, item.url])
   ]
     .some((value) => value.toLowerCase().includes(needle))
@@ -819,10 +820,11 @@ onMounted(() => {
               Agent 创建
             </span>
             <span
-              v-if="project.reportExcluded"
-              class="inline-flex items-center gap-1 rounded-full bg-black/[0.05] px-2 py-1 text-[11px] font-medium text-[#52525b] dark:bg-white/[0.08] dark:text-[#a1a1a1]"
-              title="不进入周报、月报与年终总结"
-            >不参与汇报</span>
+              v-for="tag in project.tags"
+              :key="tag"
+              class="ws-project-tag inline-flex items-center gap-1 rounded-full bg-[#2563eb]/[0.08] px-2 py-1 text-[11px] font-medium text-[#1d4ed8] dark:bg-[#60a5fa]/[0.16] dark:text-[#93c5fd]"
+              :title="tag === '工作' ? '参与周报 / 月报 / 年终总结' : '项目标签'"
+            >{{ tag }}</span>
             <button
               type="button"
               class="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-colors"

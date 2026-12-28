@@ -68,7 +68,6 @@ export interface Project {
   tags: string[]
   statusHistory?: ProjectStatusChange[]
   source?: RecordSource | null
-  reportExcluded?: boolean
 }
 
 
@@ -82,7 +81,6 @@ export interface ProjectPayload {
   swaggerUrl?: string | null
   repos?: ProjectRepo[]
   tags?: string[]
-  reportExcluded?: boolean
 }
 
 

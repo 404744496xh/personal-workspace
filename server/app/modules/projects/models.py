@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, String, Text, UniqueConstraint
+from sqlalchemy import JSON, DateTime, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, utcnow
@@ -33,9 +33,9 @@ class Project(Base):
     swagger_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     # [{id, name, platform, url, branch, localPath}]，一个项目可以有多个仓库
     repos: Mapped[list] = mapped_column(JSON, default=list)
+    # 项目标签：报告只收录带「工作」标签的项目
     tags: Mapped[list] = mapped_column(JSON, default=list)
     source: Mapped[str] = mapped_column(String(16), default="USER")
-    report_excluded: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow

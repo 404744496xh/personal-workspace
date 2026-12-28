@@ -47,5 +47,4 @@ def project_view(project: Project) -> ProjectView:
         tags=list(project.tags or []),
         status_history=history,
         source=normalize_source(project.source),
-        report_excluded=bool(project.report_excluded),
     )

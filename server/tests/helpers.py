@@ -12,7 +12,7 @@ def project_payload(**overrides):
             {"name": "测试环境", "url": "https://test.example.com"},
             {"name": "生产环境", "url": "https://prod.example.com"},
         ],
-        "tags": ["个人"],
+        "tags": ["工作"],
     }
     payload.update(overrides)
     return payload
