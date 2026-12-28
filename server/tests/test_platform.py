@@ -768,10 +768,16 @@ async def test_git_commit_validation_matches_plugin(client):
 
 
 def test_report_defaults_avoid_todo_dumps():
-    from app.modules.reports.defaults import WEEK_TEMPLATE, YEAR_TEMPLATE
+    from app.modules.reports.defaults import REQUIREMENTS, WEEK_TEMPLATE, YEAR_TEMPLATE
 
     assert "不逐条列待办" in WEEK_TEMPLATE
     assert "2000-4000 字" in YEAR_TEMPLATE
+    # 周报面向领导，不写内部统计数字和技术实现细节
+    assert "不写具体统计数字" in REQUIREMENTS
+    assert "不写具体统计数字" in report.BASE_SYSTEM_PROMPT
+    assert "进度：XX%" not in report.BASE_SYSTEM_PROMPT
+    assert "等 N 项" not in WEEK_TEMPLATE
+    assert "不写事项 / 需求数量" in WEEK_TEMPLATE
 
 
 def test_report_prompt_includes_git_commits():
@@ -808,6 +814,7 @@ def test_report_prompt_includes_git_commits():
     assert "本周期代码提交（1）" in prompt
     assert "feat: 考试筛选" in prompt
     assert "代码提交 1 次" in prompt
+    assert "不写待办条数" in prompt
 
 
 async def test_backup_rejects_unknown_zip(client):
