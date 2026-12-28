@@ -778,6 +778,8 @@ def test_report_defaults_avoid_todo_dumps():
     assert "进度：XX%" not in report.BASE_SYSTEM_PROMPT
     assert "等 N 项" not in WEEK_TEMPLATE
     assert "不写事项 / 需求数量" in WEEK_TEMPLATE
+    assert "不罗列或补充完成的功能点" in WEEK_TEMPLATE
+    assert "不逐项罗列完成的功能点" in report.BASE_SYSTEM_PROMPT
 
 
 def test_report_prompt_includes_git_commits():
