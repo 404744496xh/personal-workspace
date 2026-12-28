@@ -780,6 +780,11 @@ def test_report_defaults_avoid_todo_dumps():
     assert "不写事项 / 需求数量" in WEEK_TEMPLATE
     assert "不罗列或补充完成的功能点" in WEEK_TEMPLATE
     assert "不逐项罗列完成的功能点" in report.BASE_SYSTEM_PROMPT
+    # 按研发周报写法：结果/影响表达、计划与实际一致、风险不得省略或误标状态
+    assert "对象 + 动作 + 结果/影响" in WEEK_TEMPLATE
+    assert "未完成计划或存在未解决风险不能标绿" in WEEK_TEMPLATE
+    assert "有未解决风险或阻塞时状态不能标绿" in report.BASE_SYSTEM_PROMPT
+    assert "风险与阻塞必须如实上报" in report.BASE_SYSTEM_PROMPT
 
 
 def test_report_prompt_includes_git_commits():
