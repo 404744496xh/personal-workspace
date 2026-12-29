@@ -772,6 +772,23 @@ def _auto_fix(payload: dict[str, Any], error_text: str) -> bool:
                     if key in edge:
                         edge.pop(key)
                         changed = True
+
+    if payload.get("diagram_type") == "lifecycle" and "px wide" in error_text:
+        # 状态卡片带 sublabel 时最小可读字号降到 9px，横向预算从 1550px 收紧到 1395px；
+        # 把 sublabel 收进卡片可保住说明文字，同时放宽宽度预算。
+        details: list[str] = []
+        for state in payload.get("states") or []:
+            if not isinstance(state, dict):
+                continue
+            sublabel = str(state.pop("sublabel", "") or "").strip()
+            if not sublabel:
+                continue
+            label = str(state.get("label") or state.get("id") or "").strip()
+            details.append(f"{label}：{sublabel}" if label else sublabel)
+        if details:
+            cards = payload.setdefault("cards", [])
+            cards.append({"dot": "slate", "title": "状态说明", "items": details})
+            changed = True
     return changed
 
 

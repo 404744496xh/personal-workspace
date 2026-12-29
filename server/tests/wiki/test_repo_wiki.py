@@ -190,6 +190,31 @@ def test_build_lifecycle_main_path(tmp_path):
     assert payload["states"][0]["sublabel"] == "管理员创建"
 
 
+def test_auto_fix_lifecycle_moves_sublabels_to_card():
+    payload = {
+        "diagram_type": "lifecycle",
+        "meta": {"title": "状态：调研发布状态"},
+        "mainPath": ["state-0", "state-1"],
+        "states": [
+            {"id": "state-0", "type": "start", "label": "草稿", "sublabel": "管理员创建调研"},
+            {"id": "state-1", "type": "success", "label": "已发布"},
+        ],
+        "transitions": [{"from": "state-0", "to": "state-1", "label": "发布"}],
+    }
+    error = (
+        '{"error": "Lifecycle layout validation failed:\\n- The lifecycle is 1460px wide; '
+        'at 9px text it stays readable on a desktop only up to 1395px.",'
+        ' "diagnostics": [{"code": "lifecycle/too-wide"}]}'
+    )
+
+    assert repo_wiki._auto_fix(payload, error) is True
+    assert all("sublabel" not in state for state in payload["states"])
+    assert payload["cards"] == [
+        {"dot": "slate", "title": "状态说明", "items": ["草稿：管理员创建调研"]}
+    ]
+    assert repo_wiki._auto_fix(payload, error) is False
+
+
 def test_markdown_to_html_basics():
     source = (
         "# 标题"
