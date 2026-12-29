@@ -113,12 +113,16 @@ async def retry_failed_wiki_job(
     source = await wiki_jobs.get_job(session, owner, job_id)
     if source is None or source.subject != project:
         raise ApiError.not_found()
-    if source.status != "done":
+    if source.status not in {"done", "failed"}:
         raise ApiError.bad_request("任务尚未结束，不能重试失败页")
     result = source.result if isinstance(source.result, dict) else {}
+    pages = result.get("pages")
+    if not isinstance(pages, list):
+        progress = source.progress if isinstance(source.progress, dict) else {}
+        pages = progress.get("pages") or []
     failed = [
         item
-        for item in (result.get("pages") or [])
+        for item in pages
         if isinstance(item, dict) and item.get("status") == "failed" and item.get("slug")
     ]
     if not failed:

@@ -855,7 +855,8 @@ async def _render(
             )
         if code != 0:
             last_error = output
-            candidate = await _repair(client, system, candidate, output)
+            if attempt < attempts - 1:
+                candidate = await _repair(client, system, candidate, output)
             continue
         code, output = await asyncio.to_thread(
             _run_archify,
@@ -872,7 +873,8 @@ async def _render(
         if code == 0 and output_path.is_file():
             return output_path.read_text(encoding="utf-8"), payload
         last_error = output
-        candidate = await _repair(client, system, candidate, output)
+        if attempt < attempts - 1:
+            candidate = await _repair(client, system, candidate, output)
     raise ApiError(502, "ARCHIFY_FAILED", f"archify 校验未通过：{last_error[-600:]}")
 
 

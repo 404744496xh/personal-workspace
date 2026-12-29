@@ -2,6 +2,9 @@
 
 from pathlib import Path
 
+import pytest
+
+from app.core.errors import ApiError
 from app.modules.wiki import repo_wiki
 from app.modules.wiki.repo_scan import RepoSnapshot
 from tests.helpers import PREFIX, project_payload
@@ -213,6 +216,45 @@ def test_auto_fix_lifecycle_moves_sublabels_to_card():
         {"dot": "slate", "title": "状态说明", "items": ["草稿：管理员创建调研"]}
     ]
     assert repo_wiki._auto_fix(payload, error) is False
+
+
+async def test_render_skips_repair_after_last_attempt(tmp_path, monkeypatch):
+    snapshot = make_snapshot(tmp_path)
+    spec = repo_wiki.PageSpec(
+        slug="state-1",
+        title="状态",
+        kind="state",
+        diagram_type="lifecycle",
+        module=None,
+        instruction="",
+        files={},
+    )
+    graph = {
+        "states": [
+            {"name": "草稿", "type": "start"},
+            {"name": "已完成", "type": "success"},
+        ],
+        "transitions": [{"from": "草稿", "to": "已完成", "label": "提交"}],
+    }
+    repairs: list[dict] = []
+
+    async def fake_repair(_client, _system, candidate, _errors):
+        repairs.append(candidate)
+        return candidate
+
+    monkeypatch.setattr(
+        repo_wiki, "_run_archify", lambda *_args, **_kwargs: (1, '{"error": "forced failure"}')
+    )
+    monkeypatch.setattr(repo_wiki, "_repair", fake_repair)
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+
+    with pytest.raises(ApiError) as error:
+        await repo_wiki._render(
+            None, spec, "", graph, snapshot, workdir, None, False
+        )
+    assert error.value.code == "ARCHIFY_FAILED"
+    assert len(repairs) == 2
 
 
 def test_markdown_to_html_basics():

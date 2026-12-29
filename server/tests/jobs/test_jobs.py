@@ -248,3 +248,88 @@ async def test_retry_failed_job_endpoint_creates_retry_job(client, app, tmp_path
         assert row is not None
         assert row.payload["mode"] == "retry"
         assert [item["slug"] for item in row.payload["retry_pages"]] == ["flow-3", "flow-4"]
+
+
+async def test_retry_failed_job_accepts_failed_source_and_ignores_other_kinds(
+    client, app, tmp_path, monkeypatch
+):
+    from app.modules.settings import service as settings_service
+
+    class FakeClient:
+        configured = True
+
+    monkeypatch.setattr(settings_service, "ai_client_for", lambda *_a, **_k: FakeClient())
+    root = tmp_path / "repo"
+    root.mkdir()
+    project = (
+        await client.post(
+            f"{PREFIX}/projects",
+            json=project_payload(
+                title="失败重试项目",
+                repos=[
+                    {
+                        "id": "repo-1",
+                        "name": "代码",
+                        "platform": "other",
+                        "url": None,
+                        "branch": "main",
+                        "localPath": str(root),
+                    }
+                ],
+            ),
+        )
+    ).json()
+    pages = [
+        {
+            "slug": "state-6",
+            "title": "状态：调研发布状态",
+            "status": "failed",
+            "error": "archify 校验未通过",
+        }
+    ]
+    async with app.state.db.sessionmaker() as session:
+        job = await jobs.enqueue(
+            session,
+            owner="tester",
+            kind="wiki.generate",
+            subject=project["name"],
+            payload={"project": project["name"], "repo_id": "repo-1"},
+        )
+        claimed = await jobs.claim(session, "worker-1")
+        assert claimed is not None
+        await jobs.progress(
+            session,
+            claimed,
+            {"stage": "生成失败", "done": 1, "total": 1, "pages": pages},
+        )
+        claimed.result = {"pages": pages}
+        await jobs.fail(session, claimed, "1 个页面生成失败", retry=False)
+        other = await jobs.enqueue(
+            session,
+            owner="tester",
+            kind="report.generate",
+            subject=project["name"],
+            payload={},
+        )
+
+    assert (
+        await client.get(f"{PREFIX}/projects/{project['name']}/wiki/jobs/{other.id}")
+    ).status_code == 404
+    assert (
+        await client.post(
+            f"{PREFIX}/projects/{project['name']}/wiki/jobs/{other.id}/retry-failed"
+        )
+    ).status_code == 404
+
+    response = await client.post(
+        f"{PREFIX}/projects/{project['name']}/wiki/jobs/{job.id}/retry-failed"
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "queued"
+    assert data["id"] != job.id
+    async with app.state.db.sessionmaker() as session:
+        row = await jobs.get(session, "tester", data["id"])
+        assert row is not None
+        assert row.payload["mode"] == "retry"
+        assert [item["slug"] for item in row.payload["retry_pages"]] == ["state-6"]

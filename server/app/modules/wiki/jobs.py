@@ -96,7 +96,8 @@ async def start_retry(
 
 
 async def get_job(session: AsyncSession, owner: str, job_id: str) -> Job | None:
-    return await jobs.get(session, owner, job_id)
+    job = await jobs.get(session, owner, job_id)
+    return job if job is not None and job.kind == KIND else None
 
 
 async def cancel_job(
@@ -222,7 +223,14 @@ async def run(database: Database, job: Job) -> None:
             return
         failed = [item for item in pages if item.get("status") != "done"]
         state["pages"] = pages
-        state["stage"] = "无需更新" if not pages else ("完成" if not failed else "部分完成")
+        if not pages:
+            state["stage"] = "无需更新"
+        elif not failed:
+            state["stage"] = "完成"
+        elif len(failed) == len(pages):
+            state["stage"] = "生成失败"
+        else:
+            state["stage"] = "部分完成"
         error = f"{len(failed)} 个页面生成失败" if failed else ""
         async with database.sessionmaker() as session:
             current = await jobs.get(session, owner, job.id)
