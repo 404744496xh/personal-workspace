@@ -187,6 +187,23 @@ async def test_auto_backup_settings_normalized(client):
     assert body["autoBackupKeep"] == 7
 
 
+async def test_direct_replace_import_creates_pre_restore_snapshot(client):
+    await client.post(f"{PREFIX}/todos", json=todo_payload(title="旧待办"))
+    exported = await client.get(f"{PREFIX}/backup")
+    assert exported.status_code == 200
+    await client.post(f"{PREFIX}/todos", json=todo_payload(title="新待办"))
+    imported = await client.post(
+        f"{PREFIX}/backup",
+        params={"replace": "true"},
+        files={"file": ("backup.zip", exported.content, "application/zip")},
+    )
+    assert imported.status_code == 200
+    todos = (await client.get(f"{PREFIX}/todos")).json()["items"]
+    assert [item["title"] for item in todos] == ["旧待办"]
+    listed = (await client.get(f"{PREFIX}/backup/snapshots")).json()
+    assert [item["kind"] for item in listed] == ["PRE_RESTORE"]
+
+
 def test_import_project_tags_maps_legacy_report_excluded():
     from app.modules.backup.service import _import_project_tags
 

@@ -127,13 +127,26 @@ async def test_delete_project_with_todos_conflicts(client):
     assert "1 个待办" in response.json()["error"]["message"]
 
 
-async def test_delete_empty_project(client):
+async def test_delete_empty_project(app, client):
+    from sqlalchemy import select
+
+    from app.modules.projects.models import ProjectAgents
+
     project = await client.post(f"{PREFIX}/projects", json=project_payload())
     name = project.json()["name"]
+    saved = await client.put(
+        f"{PREFIX}/projects/{name}/agents", json={"content": "# 说明"}
+    )
+    assert saved.status_code == 200
 
     response = await client.delete(f"{PREFIX}/projects/{name}", params={"confirm": "true"})
     assert response.status_code == 204
     assert (await client.get(f"{PREFIX}/projects")).json() == []
+    async with app.state.db.sessionmaker() as session:
+        leftover = await session.scalar(
+            select(ProjectAgents).where(ProjectAgents.project == name)
+        )
+        assert leftover is None
 
 # ---------------------------------------------------------------- test_todos.py
 async def create_project(client, **overrides):
@@ -240,6 +253,42 @@ async def test_uncompleting_removes_untouched_generated_todo(client):
 
     items = (await client.get(f"{PREFIX}/todos")).json()["items"]
     assert len(items) == 1
+
+
+async def test_uncompleting_removes_generated_todo_after_days(app, client):
+    from datetime import datetime, time
+
+    from sqlalchemy import select
+
+    from app.modules.todos.models import Todo
+
+    day_past = date.today() - timedelta(days=2)
+    payload = todo_payload(
+        title="日巡检", recurrence="DAILY", dueDate=day_past.isoformat()
+    )
+    created = await client.post(f"{PREFIX}/todos", json=payload)
+    name = created.json()["name"]
+    done = await client.put(
+        f"{PREFIX}/todos/{name}", json={**payload, "completed": True}
+    )
+    assert done.status_code == 200
+
+    # 模拟隔了几天才取消完成：自动生成的下一条仍是完成当天推算出的下一期
+    async with app.state.db.sessionmaker() as session:
+        child = await session.scalar(
+            select(Todo).where(Todo.auto_generated.is_(True))
+        )
+        assert child is not None
+        child.due_date = (day_past + timedelta(days=1)).isoformat()
+        child.created_at = datetime.combine(day_past, time(12, 0)).astimezone()
+        await session.commit()
+
+    reopened = await client.put(
+        f"{PREFIX}/todos/{name}", json={**payload, "completed": False}
+    )
+    assert reopened.status_code == 200
+    items = (await client.get(f"{PREFIX}/todos")).json()["items"]
+    assert [item["name"] for item in items] == [name]
 
 
 async def test_recurring_todo_requires_due_date(client):

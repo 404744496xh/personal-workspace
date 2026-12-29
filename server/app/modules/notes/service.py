@@ -150,6 +150,7 @@ async def save_report_note(
         existing.todos = normalize_todos([*(existing.todos or []), todo_name])
     await session.commit()
     await session.refresh(existing)
+    await _log_change(session, existing)
     await rag.safe_index_note(session, existing)
     return existing
 

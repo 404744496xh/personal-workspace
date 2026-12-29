@@ -5,6 +5,7 @@
 原生 HTML/CSS/JS 放在同模块 `static/`，不引入构建。
 """
 
+from html import escape
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Request
@@ -31,8 +32,8 @@ def _page(username: str, display_name: str) -> str:
     return (
         _HTML.replace("__CSS__", _CSS)
         .replace("__SCRIPT__", _SCRIPT)
-        .replace("__USERNAME__", display_name or username)
-        .replace("__INITIAL__", initial)
+        .replace("__USERNAME__", escape(display_name or username))
+        .replace("__INITIAL__", escape(initial))
     )
 
 

@@ -176,3 +176,53 @@ async def test_legacy_token_cookie_opens_pages(app):
         assert workspace.status_code == 200
         assert 'data-username="tester"' in workspace.text
         assert (await client.get("/admin")).status_code == 200
+
+
+async def test_pages_escape_user_input_and_block_open_redirect(app):
+    async with new_client(app) as client:
+        page = await client.get(
+            "/login", params={"next": '/workspace"><script>alert(1)</script>'}
+        )
+        assert page.status_code == 200
+        assert "<script>alert(1)</script>" not in page.text
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page.text
+
+        failed = await client.post(
+            "/login",
+            data={
+                "username": '"><script>alert(1)</script>',
+                "password": "wrong-password-1",
+                "next": "/\\evil.example",
+            },
+        )
+        assert failed.status_code == 401
+        assert "<script>alert(1)</script>" not in failed.text
+
+        display = '\"><img src=x onerror=alert(1)>'
+        registered = await client.post(
+            f"{PREFIX}/auth/register",
+            json={
+                "username": "escaper",
+                "password": "secret12345",
+                "displayName": display,
+            },
+        )
+        assert registered.status_code == 200
+        workspace = await client.get("/workspace")
+        assert "<img src=x onerror=alert(1)>" not in workspace.text
+        assert "&lt;img" in workspace.text
+        admin_page = await client.get("/admin")
+        assert admin_page.status_code == 200
+        assert "<img src=x onerror=alert(1)>" not in admin_page.text
+
+        login = await client.post(
+            "/login",
+            data={
+                "username": "escaper",
+                "password": "secret12345",
+                "next": "//evil.example",
+            },
+            follow_redirects=False,
+        )
+        assert login.status_code == 303
+        assert login.headers["location"] == "/workspace"

@@ -159,15 +159,17 @@ async def test_tick_enqueues_report_once_per_period(client, app):
     assert rows[0].status == "queued"
 
 
-async def test_run_report_job_creates_note(app, monkeypatch):
+async def test_run_report_job_creates_note(app, client, monkeypatch):
     from types import SimpleNamespace
 
     from app.modules.jobs import service as jobs
 
+    content = "# 周报\n\n内容"
+
     async def fake_generate(session, owner, view, start, end):
         return SimpleNamespace(
             title="2026-12-14 ~ 2026-12-20 工作周报",
-            content="# 周报\n\n内容",
+            content=content,
             todo="",
         )
 
@@ -190,6 +192,18 @@ async def test_run_report_job_creates_note(app, monkeypatch):
         row = await jobs.get(session, "tester", job.id)
         assert row is not None and row.status == "done"
         assert row.result.get("view") == "week"
+
+    # 同名报告再次生成时原地更新，也要写一条变更日志
+    from app.modules.notes import service as notes_service
+
+    async with app.state.db.sessionmaker() as session:
+        await notes_service.save_report_note(
+            session, "tester", "2026-12-14 ~ 2026-12-20 工作周报", "# 周报\n\n新内容", ""
+        )
+    changes = (await client.get(f"{PREFIX}/changes")).json()["changes"]
+    note_changes = [item for item in changes if item["kind"] == "note"]
+    assert len(note_changes) == 2
+    assert note_changes[-1]["payload"]["content"] == "# 周报\n\n新内容"
 
 
 async def test_run_report_job_completes_linked_todo(app, client, monkeypatch):

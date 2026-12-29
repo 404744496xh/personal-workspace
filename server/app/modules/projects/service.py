@@ -13,7 +13,7 @@ from app.core.errors import ApiError
 from app.modules.changes.service import append_change
 from app.modules.diagrams.models import Diagram
 from app.modules.notes.models import Note
-from app.modules.projects.models import Project, ProjectGitHistory
+from app.modules.projects.models import Project, ProjectAgents, ProjectGitHistory
 from app.modules.projects.schemas import (
     ProjectEnvironmentAuth,
     ProjectUpsertRequest,
@@ -29,7 +29,7 @@ from app.modules.projects.status import (
 )
 from app.modules.projects.views import project_view
 from app.modules.todos.models import Todo
-from app.modules.wiki.models import ProjectWiki
+from app.modules.wiki.models import ProjectWiki, ProjectWikiState
 from app.shared.text import normalize_source
 
 # 只有带这个标签的项目才进入 AI 报告（周报 / 月报 / 年终总结）
@@ -324,6 +324,16 @@ async def delete_project(session: AsyncSession, owner: str, name: str) -> None:
     await session.execute(
         delete(ProjectWiki).where(
             ProjectWiki.owner == owner, ProjectWiki.project == name
+        )
+    )
+    await session.execute(
+        delete(ProjectWikiState).where(
+            ProjectWikiState.owner == owner, ProjectWikiState.project == name
+        )
+    )
+    await session.execute(
+        delete(ProjectAgents).where(
+            ProjectAgents.owner == owner, ProjectAgents.project == name
         )
     )
     await session.delete(project)

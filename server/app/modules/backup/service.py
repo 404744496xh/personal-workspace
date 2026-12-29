@@ -526,6 +526,18 @@ def _counts_of(entries: list[dict]) -> dict[str, int]:
     return counts
 
 
+def _validate_entries(entries: list[dict]) -> None:
+    """在清空现有数据前拦截明显的坏备份，避免清空后才发现无法导入。"""
+    for entry in entries:
+        if entry.get("type") != "project":
+            continue
+        modules = (entry.get("data") or {}).get("modules") or []
+        if not isinstance(modules, list):
+            raise ApiError.bad_request("项目标签格式不正确")
+        if len(modules) > 20:
+            raise ApiError.bad_request("项目标签数量超过上限")
+
+
 async def import_zip(
     session: AsyncSession,
     owner: str,
@@ -533,6 +545,8 @@ async def import_zip(
     replace: bool,
     storage: Storage,
     store: AttachmentStore | None = None,
+    *,
+    backup_first: bool = True,
 ) -> dict[str, int]:
     target = store or LocalAttachmentStore(storage)
     manifest, entries, archive = _read_zip(data)
@@ -558,6 +572,11 @@ async def import_zip(
         if digest and hashlib.sha256(payload).hexdigest() != str(digest).lower():
             raise ApiError.bad_request("附件校验失败")
         prepared.append((item, payload))
+
+    _validate_entries(entries)
+    if replace and backup_first:
+        # 覆盖导入前自动留一份快照，导入中途失败可恢复
+        await create_snapshot(session, owner, storage, "PRE_RESTORE", store)
 
     if replace:
         for model in (
@@ -623,8 +642,6 @@ async def import_zip(
         ][:10]
         project_repos[new] = repos
         modules = [str(item) for item in record.get("modules") or []]
-        if len(modules) > 20:
-            raise ApiError.bad_request("项目标签数量超过上限")
         history = record.get("statusHistory") or []
         session.add(
             Project(
@@ -1290,10 +1307,13 @@ async def restore_snapshot(
     snapshot = await get_snapshot(session, owner, name)
     payload = read_snapshot(storage, snapshot)
     # 先校验备份包，避免生成「恢复前备份」后才发现包损坏
-    _read_zip(payload)
+    _, entries, _ = _read_zip(payload)
+    _validate_entries(entries)
     if backup_first:
         await create_snapshot(session, owner, storage, "PRE_RESTORE", store)
-    return await import_zip(session, owner, payload, replace, storage, store)
+    return await import_zip(
+        session, owner, payload, replace, storage, store, backup_first=False
+    )
 
 
 async def prune_auto_snapshots(

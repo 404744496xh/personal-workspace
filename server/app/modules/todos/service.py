@@ -6,7 +6,7 @@
 - AGENT 来源只能在创建时记录为已完成
 """
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
 from sqlalchemy import func, or_, select
@@ -285,13 +285,24 @@ async def _log_change(session: AsyncSession, todo: Todo) -> None:
     )
 
 
-def next_due_date(due_date: str, recurrence: str) -> str | None:
-    """跳到今天之后的下一个周期；跳过已经过去的中间周期。"""
+def _local_date_of(value: datetime | None) -> date:
+    """把入库时间换算成服务器本地日期；SQLite 可能返回不带时区的 UTC。"""
+    if value is None:
+        return date.today()
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone().date()
+
+
+def next_due_date(
+    due_date: str, recurrence: str, today: date | None = None
+) -> str | None:
+    """跳到 reference 日之后的下一个周期；跳过已经过去的中间周期。"""
     try:
         next_date = date.fromisoformat(due_date)
     except ValueError:
         return None
-    today = date.today()
+    reference = today or date.today()
     while True:
         if recurrence == "DAILY":
             next_date = next_date + timedelta(days=1)
@@ -303,7 +314,7 @@ def next_due_date(due_date: str, recurrence: str) -> str | None:
             next_date = _add_months(next_date, 12)
         else:
             return None
-        if next_date > today:
+        if next_date > reference:
             return next_date.isoformat()
 
 
@@ -396,5 +407,9 @@ def _is_pristine_generated(child: Todo, source: Todo) -> bool:
         and child.module == source.module
         and child.reporter == source.reporter
         and child.pinned == source.pinned
-        and child.due_date == next_due_date(source.due_date, source.recurrence)
+        # 按自动条生成当天推算下一期，避免几天后再取消完成时因“今天”变化而匹配不上
+        and child.due_date
+        == next_due_date(
+            source.due_date, source.recurrence, today=_local_date_of(child.created_at)
+        )
     )

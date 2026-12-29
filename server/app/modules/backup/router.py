@@ -45,7 +45,7 @@ async def import_backup(
     storage: Storage = Depends(get_storage),
     store: AttachmentStore = Depends(get_attachment_store),
 ) -> BackupCounts:
-    """multipart 字段 `file`（最大 512MB）；`replace=true` 时先清空当前用户数据再导入。若 ZIP 含 `local_folders.json`，其中的本地文件夹会还原为笔记页云端文件夹；返回各类数据导入计数。"""
+    """multipart 字段 `file`（最大 512MB）；`replace=true` 时先自动创建一份 `PRE_RESTORE` 快照，再清空当前用户数据并导入。若 ZIP 含 `local_folders.json`，其中的本地文件夹会还原为笔记页云端文件夹；返回各类数据导入计数。"""
     payload = await file.read(MAX_BACKUP_BYTES + 1)
     if len(payload) > MAX_BACKUP_BYTES:
         raise ApiError(413, "PAYLOAD_TOO_LARGE", "请求体过大")

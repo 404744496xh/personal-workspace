@@ -226,7 +226,20 @@ _PASSWORD_SCRIPT = """
 def _error_block(error: str) -> str:
     if not error:
         return ""
-    return f'<p class="error" role="alert">{_ERROR_ICON}{error}</p>'
+    return f'<p class="error" role="alert">{_ERROR_ICON}{escape(error)}</p>'
+
+
+def _safe_next(value: str | None) -> str:
+    """只允许站内路径，挡掉开放重定向和属性注入。"""
+    text = (value or "").strip()
+    if (
+        not text.startswith("/")
+        or text.startswith("//")
+        or "\\" in text
+        or any(ord(char) < 32 for char in text)
+    ):
+        return "/workspace"
+    return text
 
 
 def _login_page(
@@ -262,7 +275,7 @@ def _login_page(
     <form method="post" action="/login">
       <label for="username">用户名</label>
       <div class="field plain">
-        <input id="username" name="username" value="{username}" required
+        <input id="username" name="username" value="{escape(username, quote=True)}" required
                autocomplete="username" placeholder="输入用户名" />
       </div>
       <label for="password">密码</label>
@@ -271,7 +284,7 @@ def _login_page(
                autocomplete="current-password" placeholder="输入密码" />
         <button class="toggle" type="button" id="toggle" aria-label="显示密码">{_EYE_ICON}</button>
       </div>
-      <input type="hidden" name="next" value="{next_path}" />
+      <input type="hidden" name="next" value="{escape(next_path, quote=True)}" />
       <button class="submit" type="submit">登录{_ARROW_ICON}</button>
     </form>
     {register_link}
@@ -291,13 +304,13 @@ def _register_page(
         else f"""    <form method="post" action="/register">
       <label for="username">用户名</label>
       <div class="field plain">
-        <input id="username" name="username" value="{username}" required minlength="3"
+        <input id="username" name="username" value="{escape(username, quote=True)}" required minlength="3"
                maxlength="32" pattern="[a-z0-9][a-z0-9_-]{{2,31}}" autocomplete="username"
                placeholder="3-32 位小写字母、数字、_ 或 -" />
       </div>
       <label for="display_name">显示名称（可选）</label>
       <div class="field plain">
-        <input id="display_name" name="display_name" value="{display_name}" maxlength="64"
+        <input id="display_name" name="display_name" value="{escape(display_name, quote=True)}" maxlength="64"
                autocomplete="nickname" placeholder="用于页面右上角显示" />
       </div>
       <label for="password">密码</label>
@@ -358,11 +371,11 @@ def _workspace_page(
 <body>
   <div id="workspace-app"
        data-platform="standalone"
-       data-username="{display_name or username}"
+       data-username="{escape(display_name or username, quote=True)}"
        data-avatar="{escape(avatar, quote=True)}"
-       data-collapse-shortcut="{shortcuts['collapse']}"
-       data-quick-todo-shortcut="{shortcuts['quick_todo']}"
-       data-search-shortcut="{shortcuts['search']}"
+       data-collapse-shortcut="{escape(shortcuts['collapse'], quote=True)}"
+       data-quick-todo-shortcut="{escape(shortcuts['quick_todo'], quote=True)}"
+       data-search-shortcut="{escape(shortcuts['search'], quote=True)}"
        data-prev-nav-shortcut="{escape(shortcuts['prev_nav'], quote=True)}"
        data-next-nav-shortcut="{escape(shortcuts['next_nav'], quote=True)}"></div>
   <script type="module" src="{ASSET_PREFIX}/workspace.js"></script>
@@ -446,7 +459,7 @@ async def login_form(request: Request, next: str = "/workspace") -> HTMLResponse
         return RedirectResponse("/workspace", status_code=302)
     return HTMLResponse(
         _login_page(
-            next,
+            _safe_next(next),
             registration_open=server_settings.registration_enabled(
                 request.app.state.settings
             ),
@@ -461,7 +474,7 @@ async def login(
     password: str = Form(""),
     next: str = Form("/workspace"),
 ):
-    target = next if next.startswith("/") and not next.startswith("//") else "/workspace"
+    target = _safe_next(next)
     try:
         async with request.app.state.db.sessionmaker() as session:
             _, raw = await auth_service.authenticate(
