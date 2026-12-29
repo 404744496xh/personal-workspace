@@ -93,13 +93,32 @@ export async function copyText(text: string): Promise<boolean> {
   return ok
 }
 
+const TABLE_SEPARATOR = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?\s*$/
+const HR_LINE = /^\s*(?:[-*_]\s*){3,}$/
+const QUOTE_MARKER = /^\s*(?:>\s*)+/
+const HEADING_MARKER = /^\s{0,3}#{1,6}\s+/
+const LIST_MARKER = /^\s*(?:[-*+]|\d+\.)\s+/
+const INLINE_EMPHASIS = /[*_`~]+/g
+
 export function excerpt(markdown: string, max = 140): string {
   const text = (markdown || '')
     .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/?[A-Za-z][^>]*>/g, ' ')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/[#>*_`~]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  return text.length > max ? `${text.slice(0, max)}…` : text
+  const lines: string[] = []
+  for (const rawLine of text.split(/\r?\n/)) {
+    let line = rawLine.trim()
+    if (!line || TABLE_SEPARATOR.test(line) || HR_LINE.test(line)) continue
+    line = line
+      .replace(QUOTE_MARKER, '')
+      .replace(HEADING_MARKER, '')
+      .replace(LIST_MARKER, '')
+      .replace(/\|/g, ' ')
+      .replace(INLINE_EMPHASIS, ' ')
+    lines.push(line)
+  }
+  const plain = lines.join(' ').replace(/\s+/g, ' ').trim()
+  return plain.length > max ? `${plain.slice(0, max)}…` : plain
 }
