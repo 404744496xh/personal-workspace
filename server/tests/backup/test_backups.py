@@ -204,6 +204,67 @@ async def test_direct_replace_import_creates_pre_restore_snapshot(client):
     assert [item["kind"] for item in listed] == ["PRE_RESTORE"]
 
 
+async def test_replace_import_failure_restores_pre_restore_snapshot(app, client):
+    import io
+    import json
+    import zipfile
+
+    import pytest
+    from sqlalchemy import select
+    from sqlalchemy.exc import IntegrityError
+
+    from app.modules.backup import service as backup_service
+    from app.modules.todos.models import Todo
+
+    project = await client.post(f"{PREFIX}/projects", json={"title": "项目"})
+    name = project.json()["name"]
+    await client.put(f"{PREFIX}/projects/{name}/agents", json={"content": "# 说明"})
+    await client.post(f"{PREFIX}/todos", json=todo_payload(title="旧待办"))
+    exported = await client.get(f"{PREFIX}/backup")
+    assert exported.status_code == 200
+    await client.post(f"{PREFIX}/todos", json=todo_payload(title="新待办"))
+
+    # 构造一个能通过前置校验、但在写入阶段失败（重复 AGENTS）的坏备份
+    source = zipfile.ZipFile(io.BytesIO(exported.content))
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for info in source.infolist():
+            data = source.read(info.filename)
+            if info.filename == "manifest.json":
+                manifest = json.loads(data)
+                manifest["counts"]["projectAgents"] = (
+                    int(manifest["counts"].get("projectAgents") or 0) + 1
+                )
+                data = json.dumps(manifest, ensure_ascii=False).encode("utf-8")
+            elif info.filename == "data.ndjson":
+                lines = [line for line in data.decode("utf-8").splitlines() if line.strip()]
+                agents = next(
+                    line for line in lines if json.loads(line).get("type") == "agents"
+                )
+                lines.append(agents)
+                data = ("\n".join(lines) + "\n").encode("utf-8")
+            archive.writestr(info, data)
+    malformed = buffer.getvalue()
+
+    async with app.state.db.sessionmaker() as session:
+        with pytest.raises(IntegrityError):
+            await backup_service.import_zip(
+                session,
+                "tester",
+                malformed,
+                True,
+                app.state.storage,
+                app.state.attachment_store,
+            )
+    async with app.state.db.sessionmaker() as session:
+        titles = sorted(
+            (await session.scalars(select(Todo.title))).all()
+        )
+        assert titles == ["新待办", "旧待办"]
+    listed = (await client.get(f"{PREFIX}/backup/snapshots")).json()
+    assert [item["kind"] for item in listed] == ["PRE_RESTORE"]
+
+
 def test_import_project_tags_maps_legacy_report_excluded():
     from app.modules.backup.service import _import_project_tags
 

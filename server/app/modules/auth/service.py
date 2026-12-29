@@ -14,7 +14,8 @@ from datetime import UTC, timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import Argon2Error
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import utcnow
@@ -27,6 +28,8 @@ USERNAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{2,31}$")
 SESSION_DAYS = 30
 MAX_ATTEMPTS = 5
 ATTEMPT_WINDOW_SECONDS = 300
+# 注册串行化锁：保证“第一个用户是管理员”并发时也只产生一个管理员
+REGISTER_LOCK_KEY = 20261229
 
 _hasher = PasswordHasher(time_cost=2, memory_cost=65536, parallelism=2)
 _failures: dict[str, deque[float]] = defaultdict(deque)
@@ -97,6 +100,15 @@ async def get_user_by_username(
     return await session.scalar(select(User).where(User.username == username))
 
 
+async def _lock_register(session: AsyncSession) -> None:
+    """PostgreSQL 下用事务级 advisory lock 串行化注册；SQLite 单进程测试直接放行。"""
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        await session.execute(
+            text("select pg_advisory_xact_lock(:key)"), {"key": REGISTER_LOCK_KEY}
+        )
+
+
 async def register(
     session: AsyncSession,
     username: str,
@@ -105,6 +117,7 @@ async def register(
 ) -> User:
     normalized = validate_username(username)
     validate_password(password)
+    await _lock_register(session)
     if await get_user_by_username(session, normalized) is not None:
         raise ApiError.conflict("用户名已被注册")
 
@@ -117,7 +130,11 @@ async def register(
         role="member" if existing else "admin",
     )
     session.add(user)
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as error:
+        await session.rollback()
+        raise ApiError.conflict("用户名已被注册") from error
     await session.refresh(user)
     return user
 

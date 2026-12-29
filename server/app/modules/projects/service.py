@@ -13,6 +13,7 @@ from app.core.errors import ApiError
 from app.modules.changes.service import append_change
 from app.modules.diagrams.models import Diagram
 from app.modules.notes.models import Note
+from app.modules.notes.views import note_view
 from app.modules.projects.models import Project, ProjectAgents, ProjectGitHistory
 from app.modules.projects.schemas import (
     ProjectEnvironmentAuth,
@@ -29,6 +30,7 @@ from app.modules.projects.status import (
 )
 from app.modules.projects.views import project_view
 from app.modules.todos.models import Todo
+from app.modules.todos.views import todo_view
 from app.modules.wiki.models import ProjectWiki, ProjectWikiState
 from app.shared.text import normalize_source
 
@@ -230,7 +232,9 @@ async def update_project(
     if payload.tags is not None:
         project.tags = normalize_tags(payload.tags)
 
-    await _clear_removed_module_refs(session, owner, name, previous_modules, project.modules)
+    changed_todos, changed_notes = await _clear_removed_module_refs(
+        session, owner, name, previous_modules, project.modules
+    )
     if not previous_repos and project.repos:
         # 首次配置仓库时，把旧的「未关联仓库」历史归到第一个仓库
         await session.execute(
@@ -245,6 +249,7 @@ async def update_project(
     await session.commit()
     await session.refresh(project)
     await _log_change(session, owner, project, deleted=False)
+    await _log_module_changes(session, changed_todos, changed_notes)
     return project
 
 
@@ -271,20 +276,24 @@ async def rename_module(
         [to_name if module == from_name else module for module in modules]
     )
     # 待办上的标签跟着改，避免出现项目里不存在的标签
-    todos = await session.scalars(
-        select(Todo).where(
-            Todo.owner == owner, Todo.project == name, Todo.module == from_name
+    changed_todos = list(
+        await session.scalars(
+            select(Todo).where(
+                Todo.owner == owner, Todo.project == name, Todo.module == from_name
+            )
         )
     )
-    for todo in todos:
+    for todo in changed_todos:
         todo.module = to_name
     # 文档上的标签也要跟着改，否则按新标签筛选会漏掉这些文档
-    notes = await session.scalars(
-        select(Note).where(
-            Note.owner == owner, Note.project == name, Note.module == from_name
+    changed_notes = list(
+        await session.scalars(
+            select(Note).where(
+                Note.owner == owner, Note.project == name, Note.module == from_name
+            )
         )
     )
-    for note in notes:
+    for note in changed_notes:
         note.module = to_name
     diagrams = await session.scalars(
         select(Diagram).where(
@@ -305,6 +314,7 @@ async def rename_module(
     await session.commit()
     await session.refresh(project)
     await _log_change(session, owner, project, deleted=False)
+    await _log_module_changes(session, changed_todos, changed_notes)
     return project
 
 
@@ -350,28 +360,54 @@ async def _log_change(
     )
 
 
+async def _log_module_changes(
+    session: AsyncSession, todos: list[Todo], notes: list[Note]
+) -> None:
+    """模块改名或被移除后，把受影响的待办/文档变化也写进增量变更日志。"""
+    for todo in todos:
+        await append_change(
+            session,
+            todo.owner,
+            "todo",
+            todo.name,
+            payload=todo_view(todo).model_dump(by_alias=True),
+        )
+    for note in notes:
+        await append_change(
+            session,
+            note.owner,
+            "note",
+            note.name,
+            payload=note_view(note).model_dump(by_alias=True),
+        )
+
+
 async def _clear_removed_module_refs(
     session: AsyncSession,
     owner: str,
     name: str,
     previous_modules: list[str],
     next_modules: list[str],
-) -> None:
+) -> tuple[list[Todo], list[Note]]:
     removed = set(previous_modules) - set(next_modules)
     if not removed:
-        return
+        return [], []
+    changed_todos: list[Todo] = []
     todos = await session.scalars(
         select(Todo).where(Todo.owner == owner, Todo.project == name)
     )
     for todo in todos:
         if todo.module in removed:
             todo.module = None
+            changed_todos.append(todo)
+    changed_notes: list[Note] = []
     notes = await session.scalars(
         select(Note).where(Note.owner == owner, Note.project == name)
     )
     for note in notes:
         if note.module in removed:
             note.module = None
+            changed_notes.append(note)
     diagrams = await session.scalars(
         select(Diagram).where(Diagram.owner == owner, Diagram.project == name)
     )
@@ -384,6 +420,7 @@ async def _clear_removed_module_refs(
     for page in wiki_pages:
         if page.module in removed:
             page.module = None
+    return changed_todos, changed_notes
 
 
 def project_status(project: Project) -> str:

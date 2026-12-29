@@ -178,6 +178,27 @@ async def test_legacy_token_cookie_opens_pages(app):
         assert (await client.get("/admin")).status_code == 200
 
 
+async def test_register_duplicate_race_returns_conflict(app, monkeypatch):
+    from app.modules.auth import service as auth_service
+
+    async with new_client(app) as client:
+        first = await client.post(
+            f"{PREFIX}/auth/register",
+            json={"username": "raceuser", "password": "secret12345"},
+        )
+        assert first.status_code == 200
+
+        async def always_missing(_session, _username):
+            return None
+
+        monkeypatch.setattr(auth_service, "get_user_by_username", always_missing)
+        second = await client.post(
+            f"{PREFIX}/auth/register",
+            json={"username": "raceuser", "password": "secret12345"},
+        )
+        assert second.status_code == 409
+
+
 async def test_pages_escape_user_input_and_block_open_redirect(app):
     async with new_client(app) as client:
         page = await client.get(

@@ -104,6 +104,12 @@ async def test_rename_module_moves_todos(client):
         },
     )
     assert todo.status_code == 200
+    note = await client.post(
+        f"{PREFIX}/notes",
+        json=note_payload(title="接口文档", project=name, module="后端"),
+    )
+    assert note.status_code == 200
+    before = (await client.get(f"{PREFIX}/changes")).json()["cursor"] or 0
 
     renamed = await client.put(
         f"{PREFIX}/projects/{name}/modules/rename", json={"from": "后端", "to": "服务端"}
@@ -113,6 +119,66 @@ async def test_rename_module_moves_todos(client):
 
     fetched = await client.get(f"{PREFIX}/todos/{todo.json()['name']}")
     assert fetched.json()["module"] == "服务端"
+
+    changes = (
+        await client.get(f"{PREFIX}/changes", params={"since": str(before + 1)})
+    ).json()["changes"]
+    todo_change = next(
+        item
+        for item in changes
+        if item["kind"] == "todo" and item["name"] == todo.json()["name"]
+    )
+    note_change = next(
+        item
+        for item in changes
+        if item["kind"] == "note" and item["name"] == note.json()["name"]
+    )
+    assert todo_change["payload"]["module"] == "服务端"
+    assert note_change["payload"]["module"] == "服务端"
+
+
+async def test_removing_module_logs_related_changes(client):
+    project = await client.post(
+        f"{PREFIX}/projects", json=project_payload(modules=["后端", "前端"])
+    )
+    name = project.json()["name"]
+    todo = await client.post(
+        f"{PREFIX}/todos",
+        json={
+            "title": "接口",
+            "priority": "HIGH",
+            "project": name,
+            "module": "后端",
+        },
+    )
+    note = await client.post(
+        f"{PREFIX}/notes",
+        json=note_payload(title="接口文档", project=name, module="后端"),
+    )
+    assert todo.status_code == 200 and note.status_code == 200
+    before = (await client.get(f"{PREFIX}/changes")).json()["cursor"] or 0
+
+    updated = await client.put(
+        f"{PREFIX}/projects/{name}", json=project_payload(modules=["前端"])
+    )
+    assert updated.status_code == 200
+    assert (await client.get(f"{PREFIX}/todos/{todo.json()['name']}")).json()["module"] is None
+
+    changes = (
+        await client.get(f"{PREFIX}/changes", params={"since": str(before + 1)})
+    ).json()["changes"]
+    todo_change = next(
+        item
+        for item in changes
+        if item["kind"] == "todo" and item["name"] == todo.json()["name"]
+    )
+    note_change = next(
+        item
+        for item in changes
+        if item["kind"] == "note" and item["name"] == note.json()["name"]
+    )
+    assert todo_change["payload"]["module"] is None
+    assert note_change["payload"]["module"] is None
 
 
 async def test_delete_project_with_todos_conflicts(client):

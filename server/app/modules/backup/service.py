@@ -7,6 +7,7 @@
 import hashlib
 import io
 import json
+import logging
 import mimetypes
 import re
 import zipfile
@@ -60,6 +61,8 @@ from app.modules.todos.models import Todo
 from app.modules.todos.service import list_todos
 from app.modules.todos.views import todo_view
 from app.modules.wiki.models import ProjectWiki
+
+logger = logging.getLogger(__name__)
 
 FORMAT = "personal-workspace-backup"
 VERSION = "2"
@@ -538,17 +541,16 @@ def _validate_entries(entries: list[dict]) -> None:
             raise ApiError.bad_request("项目标签数量超过上限")
 
 
-async def import_zip(
-    session: AsyncSession,
-    owner: str,
+def _prepare_zip(
     data: bytes,
-    replace: bool,
-    storage: Storage,
-    store: AttachmentStore | None = None,
-    *,
-    backup_first: bool = True,
-) -> dict[str, int]:
-    target = store or LocalAttachmentStore(storage)
+) -> tuple[
+    dict,
+    list[dict],
+    zipfile.ZipFile,
+    list[tuple[dict, bytes]],
+    dict[str, int],
+]:
+    """完整校验备份包并返回解析结果；任何校验错误都在改动数据库前抛出。"""
     manifest, entries, archive = _read_zip(data)
     declared = manifest.get("counts") or {}
     actual = _counts_of(entries)
@@ -574,9 +576,29 @@ async def import_zip(
         prepared.append((item, payload))
 
     _validate_entries(entries)
-    if replace and backup_first:
-        # 覆盖导入前自动留一份快照，导入中途失败可恢复
-        await create_snapshot(session, owner, storage, "PRE_RESTORE", store)
+    return manifest, entries, archive, prepared, actual
+
+
+async def _import_zip_payload(
+    session: AsyncSession,
+    owner: str,
+    data: bytes,
+    replace: bool,
+    storage: Storage,
+    store: AttachmentStore | None = None,
+    prepared_zip: tuple[
+        dict,
+        list[dict],
+        zipfile.ZipFile,
+        list[tuple[dict, bytes]],
+        dict[str, int],
+    ]
+    | None = None,
+) -> dict[str, int]:
+    target = store or LocalAttachmentStore(storage)
+    if prepared_zip is None:
+        prepared_zip = _prepare_zip(data)
+    manifest, entries, archive, prepared, actual = prepared_zip
 
     if replace:
         for model in (
@@ -1027,6 +1049,49 @@ async def import_zip(
     }
 
 
+async def import_zip(
+    session: AsyncSession,
+    owner: str,
+    data: bytes,
+    replace: bool,
+    storage: Storage,
+    store: AttachmentStore | None = None,
+    *,
+    backup_first: bool = True,
+) -> dict[str, int]:
+    prepared_zip = _prepare_zip(data) if replace else None
+    safety_name = ""
+    if replace and backup_first:
+        # 覆盖导入前自动留一份快照；中途失败会用它自动恢复
+        safety = await create_snapshot(session, owner, storage, "PRE_RESTORE", store)
+        safety_name = safety.name
+    try:
+        return await _import_zip_payload(
+            session,
+            owner,
+            data,
+            replace,
+            storage,
+            store,
+            prepared_zip=prepared_zip,
+        )
+    except Exception:
+        await session.rollback()
+        if safety_name:
+            try:
+                await _import_zip_payload(
+                    session,
+                    owner,
+                    storage.read(_snapshot_relative(safety_name)),
+                    True,
+                    storage,
+                    store,
+                )
+            except Exception:  # noqa: BLE001 - 恢复失败时保留快照供手动恢复
+                logger.exception("覆盖导入失败后自动恢复快照失败：%s", safety_name)
+        raise
+
+
 def _import_form_fields(value) -> list[dict]:
     items: list[ApiFormField] = []
     if isinstance(value, list):
@@ -1309,10 +1374,8 @@ async def restore_snapshot(
     # 先校验备份包，避免生成「恢复前备份」后才发现包损坏
     _, entries, _ = _read_zip(payload)
     _validate_entries(entries)
-    if backup_first:
-        await create_snapshot(session, owner, storage, "PRE_RESTORE", store)
     return await import_zip(
-        session, owner, payload, replace, storage, store, backup_first=False
+        session, owner, payload, replace, storage, store, backup_first=backup_first
     )
 
 
