@@ -92,6 +92,7 @@ const emit = defineEmits<{
   openDiagrams: [target: DiagramsTarget]
   openReports: [noteName: string]
 }>()
+const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
 
 const items = ref<Todo[]>(cachedTodos?.items ?? [])
 const projects = ref<Project[]>(cachedProjects ?? [])
@@ -1169,6 +1170,7 @@ function handleMenuPointerDown(event: PointerEvent): void {
 }
 
 function handleMenuKeydown(event: KeyboardEvent): void {
+  if (!props.active) return
   if (event.key !== 'Escape') {
     if (handleUndoKeydown(event)) return
     handleNavKeydown(event)
@@ -2219,6 +2221,10 @@ onMounted(() => {  void load({ silent: Boolean(cachedTodos) })
   window.addEventListener('pointermove', onViewPointerMove, true)
   window.addEventListener('pointerup', onViewPointerUp, true)
   window.addEventListener('pointercancel', onViewPointerCancel, true)
+})
+
+watch(() => props.active, (active) => {
+  if (active) void load({ silent: items.value.length > 0 })
 })
 
 onUnmounted(() => {

@@ -24,6 +24,7 @@ const cachedCommands = readCache<QuickCmd[]>('commands')
 const cachedProjects = readCache<Project[]>('projects')
 
 const emit = defineEmits<{ unauthorized: [] }>()
+const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
 
 const commands = ref<QuickCmd[]>(cachedCommands ?? [])
 const projects = ref<Project[]>(cachedProjects ?? [])
@@ -231,6 +232,10 @@ async function removeConfirmed(): Promise<void> {
 
 onMounted(() => {
   void load({ silent: Boolean(cachedCommands) })
+})
+
+watch(() => props.active, (active) => {
+  if (active) void load({ silent: true })
 })
 </script>
 

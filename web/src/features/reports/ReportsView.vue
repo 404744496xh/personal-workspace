@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ApiError } from '../../shared/api'
 import { deleteNote, generateNoteSummary, getNote, listNoteTemplates, listNotes, updateNote } from '../notes/api'
 import { listProjects } from '../projects/api'
@@ -26,6 +26,7 @@ import ContextMenu from '../../shared/components/ContextMenu.vue'
 import Toast from '../../shared/components/Toast.vue'
 
 const emit = defineEmits<{ unauthorized: [] }>()
+const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
 const initialReportName = takeReportTarget()
 
 interface ReportItem {
@@ -404,6 +405,10 @@ onMounted(async () => {
 onUnmounted(() => {
   prefetched.clear()
 })
+
+watch(() => props.active, (active) => {
+  if (active) void load()
+})
 </script>
 
 <template>
@@ -563,6 +568,7 @@ onUnmounted(() => {
       :saving="saving"
       :summary-busy="summaryBusy !== null"
       :persist="persist"
+      :active="props.active"
       hide-article
       @close="closeEditor"
       @manage-templates="templatesOpen = true"

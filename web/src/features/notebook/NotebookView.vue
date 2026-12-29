@@ -178,6 +178,7 @@ interface PendingDelete {
 }
 
 const emit = defineEmits<{ unauthorized: [] }>()
+const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
 const { toast, show } = useToast()
 const { menu: rowMenu, open: openMenu } = useContextMenu()
 
@@ -2770,6 +2771,7 @@ onBeforeUnmount(() => {
                   :saving="localSaving"
                   :persist="persistLocalNote"
                   :close-on-save="false"
+                  :active="props.active"
                   local-mode
                   @close="onEditorCloseRequested"
                 />
@@ -2781,6 +2783,7 @@ onBeforeUnmount(() => {
                   :title="activeTab.title"
                   :scene="activeTab.localContent || ''"
                   :save="saveLocalScene"
+                  :active="props.active"
                   @close="onEditorCloseRequested"
                 />
               </template>
@@ -2797,6 +2800,7 @@ onBeforeUnmount(() => {
                   :summary-busy="Boolean(activeTab.name && summaryBusy === activeTab.name)"
                   :persist="persistNote"
                   :close-on-save="false"
+                  :active="props.active"
                   diagram-purpose="study"
                   @close="onEditorCloseRequested"
                   @manage-templates="templatesOpen = true"
@@ -2811,6 +2815,7 @@ onBeforeUnmount(() => {
                   :projects="projects"
                   :todos="todos"
                   purpose="study"
+                  :active="props.active"
                   embedded
                   @saved="onDiagramSaved"
                   @close="onEditorCloseRequested"

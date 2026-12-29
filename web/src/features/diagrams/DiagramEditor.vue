@@ -20,6 +20,7 @@ const props = defineProps<{
   defaultTodo?: string
   embedded?: boolean
   purpose?: DiagramPurpose
+  active?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -182,6 +183,7 @@ async function onFile(event: Event): Promise<void> {
 }
 
 function onKeydown(event: KeyboardEvent): void {
+  if (props.active === false) return
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
     event.preventDefault()
     void save()

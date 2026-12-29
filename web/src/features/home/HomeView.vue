@@ -31,6 +31,7 @@ const emit = defineEmits<{
   openNotes: [target: NotesTarget]
   openReports: [noteName: string]
 }>()
+const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
 
 const items = ref<Todo[]>(cached?.items ?? [])
 const projects = ref<Project[]>(cachedProjects ?? [])
@@ -289,6 +290,10 @@ async function load(): Promise<void> {
 }
 
 onMounted(load)
+
+watch(() => props.active, (active) => {
+  if (active) void load()
+})
 </script>
 
 <template>

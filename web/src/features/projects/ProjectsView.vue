@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ApiError } from '../../shared/api'
 import { createProject, deleteProject, listProjects, renameModule, syncProjectLocal, updateProject } from './api'
 import { listCommands } from '../commands/api'
@@ -65,6 +65,7 @@ const emit = defineEmits<{
   openDiagrams: [target: DiagramsTarget]
   openReports: [noteName: string]
 }>()
+const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
 
 const projects = ref<Project[]>(cachedProjects ?? [])
 const todos = ref<Todo[]>(cachedTodos?.items ?? [])
@@ -542,6 +543,10 @@ function closeWiki(): void {
 
 onMounted(() => {
   void load({ silent: Boolean(cachedProjects) })
+})
+
+watch(() => props.active, (active) => {
+  if (active) void load({ silent: true })
 })
 </script>
 

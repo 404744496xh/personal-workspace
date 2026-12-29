@@ -35,6 +35,7 @@ const props = defineProps<{
   closeOnSave?: boolean
   diagramPurpose?: DiagramPurpose
   localMode?: boolean
+  active?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -1251,6 +1252,7 @@ function applyProps(value: { project: string; module: string; todos: string[] })
 }
 
 function onWindowKeydown(event: KeyboardEvent): void {
+  if (props.active === false) return
   if (isContextMenuOpen()) return
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
     event.preventDefault()

@@ -42,21 +42,29 @@ type AuthState = 'ok' | 'unauthorized'
 
 const RELOAD_TAB_KEY = 'workspace:reload-tab'
 const ACTIVE_TAB_KEY = 'workspace:active-tab'
+const ALL_TABS: TabKey[] = ['home', 'todos', 'projects', 'notebook', 'commands', 'apis', 'toolbox', 'notes', 'reports']
 const tab = ref<TabKey>(takeReloadTab())
-const viewKey = ref(0)
-const apiKey = ref(0)
-// API 调试、工具箱与笔记打开后保持挂载，切去别的模块再回来不丢请求/响应、工具输入和已打开的笔记
-const apiMounted = ref(tab.value === 'apis')
-const toolboxMounted = ref(tab.value === 'toolbox')
-const notebookMounted = ref(tab.value === 'notebook')
+// 各模块首次访问后保持挂载，切到别的模块再回来不丢筛选、搜索词、滚动位置和已打开的内容
+const mountedTabs = ref(new Set<TabKey>([tab.value]))
+// 显式跳转（搜索、关联链接等）需要重置目标模块并应用新目标时，递增对应模块的版本号
+const viewKeys = ref<Record<TabKey, number>>(
+  Object.fromEntries(ALL_TABS.map((key) => [key, 0])) as Record<TabKey, number>
+)
+const scrollPositions: Partial<Record<TabKey, number>> = {}
+function bumpViewKey(key: TabKey): void {
+  viewKeys.value[key] += 1
+  scrollPositions[key] = 0
+}
 watch(tab, (value, previous) => {
+  if (previous && previous !== value) scrollPositions[previous] = window.scrollY
   rememberActiveTab(value)
-  if (value === 'apis') apiMounted.value = true
-  if (value === 'toolbox') toolboxMounted.value = true
-  if (value === 'notebook') notebookMounted.value = true
+  mountedTabs.value.add(value)
   if (previous === 'toolbox' && value !== 'toolbox' && jsonBridge.context) {
     clearJsonContext()
   }
+  void nextTick(() => {
+    if (tab.value === value) window.scrollTo({ top: scrollPositions[value] ?? 0 })
+  })
 }, { immediate: true })
 watch(() => jsonBridge.openToolboxNonce, () => {
   if (jsonBridge.context) tab.value = 'toolbox'
@@ -189,7 +197,7 @@ function toggleCollapseAll(): void {
 function openQuickTodo(): void {
   setTodosTarget({ create: true })
   tab.value = 'todos'
-  viewKey.value += 1
+  bumpViewKey('todos')
 }
 
 function isNarrowScreen(): boolean {
@@ -561,7 +569,7 @@ function onSearchSelect(type: SearchType, title: string, name: string, purpose?:
   if ((type === 'note' || type === 'diagram') && purpose === 'study') {
     setNotebookTarget({ kind: type, name })
     tab.value = 'notebook'
-    viewKey.value += 1
+    bumpViewKey('notebook')
     return
   }
   if (type === 'diagram') {
@@ -573,9 +581,10 @@ function onSearchSelect(type: SearchType, title: string, name: string, purpose?:
     onOpenApis({ requestName: name, keyword: title })
     return
   }
-  tab.value = SEARCH_TAB[type]
+  const targetTab = SEARCH_TAB[type]
+  tab.value = targetTab
   setSearchTarget(title)
-  viewKey.value += 1
+  bumpViewKey(targetTab)
 }
 
 function toggleMobileSearch(): void {
@@ -593,7 +602,7 @@ function onMobileSearchSelect(type: SearchType, title: string, name: string, pur
 function onOpenNotes(target: NotesTarget): void {
   setNotesTarget(target)
   tab.value = 'notes'
-  viewKey.value += 1
+  bumpViewKey('notes')
 }
 
 function onOpenDiagrams(target: DiagramsTarget = {}): void {
@@ -611,31 +620,31 @@ function onOpenDiagrams(target: DiagramsTarget = {}): void {
 function onOpenReports(noteName: string): void {
   setReportTarget(noteName)
   tab.value = 'reports'
-  viewKey.value += 1
+  bumpViewKey('reports')
 }
 
 function onOpenTodos(target: TodosTarget): void {
   setTodosTarget(target)
   tab.value = 'todos'
-  viewKey.value += 1
+  bumpViewKey('todos')
 }
 
 function onOpenApis(target: ApisTarget): void {
   setApisTarget(target)
   tab.value = 'apis'
-  apiKey.value += 1
+  bumpViewKey('apis')
 }
 
 function onOpenCommands(target: CommandsTarget): void {
   setCommandsTarget(target)
   tab.value = 'commands'
-  viewKey.value += 1
+  bumpViewKey('commands')
 }
 
 function onHomeOpenProjects(title?: string): void {
   if (title) setSearchTarget(title)
   tab.value = 'projects'
-  viewKey.value += 1
+  bumpViewKey('projects')
 }
 
 function toggleSidebar(): void {
@@ -931,67 +940,82 @@ function toggleSidebar(): void {
           >去登录</a>
         </section>
 
-        <HomeView
-          v-else-if="tab === 'home'"
-          @unauthorized="onUnauthorized"
-          @open-todos="onOpenTodos"
-          @open-projects="onHomeOpenProjects"
-          @open-notes="onOpenNotes"
-          @open-reports="onOpenReports"
-        />
-        <TodosView
-          v-else-if="tab === 'todos'"
-          :key="viewKey"
-          @unauthorized="onUnauthorized"
-          @open-notes="onOpenNotes"
-          @open-diagrams="onOpenDiagrams"
-          @open-reports="onOpenReports"
-        />
-        <ProjectsView
-          v-else-if="tab === 'projects'"
-          :key="viewKey"
-          @unauthorized="onUnauthorized"
-          @open-notes="onOpenNotes"
-          @open-todos="onOpenTodos"
-          @open-commands="onOpenCommands"
-          @open-apis="onOpenApis"
-          @open-diagrams="onOpenDiagrams"
-          @open-reports="onOpenReports"
-        />
-        <CommandsView
-          v-else-if="tab === 'commands'"
-          :key="viewKey"
-          @unauthorized="onUnauthorized"
-        />
-        <NotesView
-          v-else-if="tab === 'notes'"
-          :key="viewKey"
-          @unauthorized="onUnauthorized"
-          @open-projects="onHomeOpenProjects"
-          @open-todos="onOpenTodos"
-        />
-        <ReportsView
-          v-else-if="tab === 'reports'"
-          :key="viewKey"
-          @unauthorized="onUnauthorized"
-        />
-        <ApiView
-          v-if="authState === 'ok' && apiMounted"
-          v-show="tab === 'apis'"
-          :key="apiKey"
-          :active="tab === 'apis'"
-          @unauthorized="onUnauthorized"
-        />
-        <ToolboxView
-          v-if="authState === 'ok' && toolboxMounted"
-          v-show="tab === 'toolbox'"
-        />
-        <NotebookView
-          v-if="authState === 'ok' && notebookMounted"
-          v-show="tab === 'notebook'"
-          :key="viewKey"
-          @unauthorized="onUnauthorized"
-        />
+        <template v-if="authState === 'ok'">
+          <HomeView
+            v-if="mountedTabs.has('home')"
+            v-show="tab === 'home'"
+            :active="tab === 'home'"
+            @unauthorized="onUnauthorized"
+            @open-todos="onOpenTodos"
+            @open-projects="onHomeOpenProjects"
+            @open-notes="onOpenNotes"
+            @open-reports="onOpenReports"
+          />
+          <TodosView
+            v-if="mountedTabs.has('todos')"
+            v-show="tab === 'todos'"
+            :key="viewKeys.todos"
+            :active="tab === 'todos'"
+            @unauthorized="onUnauthorized"
+            @open-notes="onOpenNotes"
+            @open-diagrams="onOpenDiagrams"
+            @open-reports="onOpenReports"
+          />
+          <ProjectsView
+            v-if="mountedTabs.has('projects')"
+            v-show="tab === 'projects'"
+            :key="viewKeys.projects"
+            :active="tab === 'projects'"
+            @unauthorized="onUnauthorized"
+            @open-notes="onOpenNotes"
+            @open-todos="onOpenTodos"
+            @open-commands="onOpenCommands"
+            @open-apis="onOpenApis"
+            @open-diagrams="onOpenDiagrams"
+            @open-reports="onOpenReports"
+          />
+          <CommandsView
+            v-if="mountedTabs.has('commands')"
+            v-show="tab === 'commands'"
+            :key="viewKeys.commands"
+            :active="tab === 'commands'"
+            @unauthorized="onUnauthorized"
+          />
+          <NotesView
+            v-if="mountedTabs.has('notes')"
+            v-show="tab === 'notes'"
+            :key="viewKeys.notes"
+            :active="tab === 'notes'"
+            @unauthorized="onUnauthorized"
+            @open-projects="onHomeOpenProjects"
+            @open-todos="onOpenTodos"
+          />
+          <ReportsView
+            v-if="mountedTabs.has('reports')"
+            v-show="tab === 'reports'"
+            :key="viewKeys.reports"
+            :active="tab === 'reports'"
+            @unauthorized="onUnauthorized"
+          />
+          <ApiView
+            v-if="mountedTabs.has('apis')"
+            v-show="tab === 'apis'"
+            :key="viewKeys.apis"
+            :active="tab === 'apis'"
+            @unauthorized="onUnauthorized"
+          />
+          <ToolboxView
+            v-if="mountedTabs.has('toolbox')"
+            v-show="tab === 'toolbox'"
+          />
+          <NotebookView
+            v-if="mountedTabs.has('notebook')"
+            v-show="tab === 'notebook'"
+            :key="viewKeys.notebook"
+            :active="tab === 'notebook'"
+            @unauthorized="onUnauthorized"
+          />
+        </template>
 
       </main>
     </div>

@@ -42,6 +42,7 @@ const emit = defineEmits<{
   openProjects: [title: string]
   openTodos: [target: TodosTarget]
 }>()
+const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
 
 const target = takeNotesTarget()
 const targetProjectAccepted = Boolean(target?.project
@@ -972,6 +973,10 @@ onUnmounted(() => {
   document.removeEventListener('mousedown', closeFloatingMenus)
   window.removeEventListener('keydown', closeTodoMenuOnEscape)
 })
+
+watch(() => props.active, (active) => {
+  if (active) void load({ silent: true })
+})
 </script>
 
 <template>
@@ -996,6 +1001,7 @@ onUnmounted(() => {
       :default-module="createDefaults.module"
       :default-todo="createDefaults.todo"
       :diagram-version="diagramVersion"
+      :active="props.active"
       @close="closeEditor"
       @manage-templates="templatesOpen = true"
       @summary="generateSummaryFromEditor"
@@ -1373,6 +1379,7 @@ onUnmounted(() => {
       :default-project="diagramDefaults.project"
       :default-module="diagramDefaults.module"
       :default-todo="diagramDefaults.todo"
+      :active="props.active"
       @close="closeDiagramEditor"
       @saved="onDiagramSaved"
     />
