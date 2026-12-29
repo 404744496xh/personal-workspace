@@ -247,7 +247,10 @@ async def _generate_and_save(
         existing = await session.scalar(
             select(Note).where(Note.owner == owner, Note.title == title)
         )
-        if existing is not None and existing.updated_at.date() == date.today():
+        if (
+            existing is not None
+            and report._local_date(existing.updated_at) == date.today()
+        ):
             # 用户当天已经手动改过同名报告，不覆盖
             return
         result = await report.generate(session, owner, view, start.isoformat(), end.isoformat())

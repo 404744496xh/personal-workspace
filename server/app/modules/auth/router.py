@@ -200,12 +200,17 @@ async def update_profile(
 @router.post("/password", status_code=204, summary="修改密码")
 async def change_password(
     payload: PasswordRequest,
+    request: Request,
     user: User = Depends(_require_user),
     session: AsyncSession = Depends(get_session),
 ) -> None:
-    """校验旧密码后更新为新密码，并吊销该用户全部登录会话（所有设备需要重新登录）。"""
+    """校验旧密码后更新为新密码，并吊销该用户其他设备的登录会话；当前浏览器会话保留。"""
     await auth.change_password(
-        session, user, payload.old_password, payload.new_password
+        session,
+        user,
+        payload.old_password,
+        payload.new_password,
+        current_token=request.cookies.get(SESSION_COOKIE),
     )
     return None
 

@@ -199,6 +199,36 @@ async def test_register_duplicate_race_returns_conflict(app, monkeypatch):
         assert second.status_code == 409
 
 
+async def test_change_password_keeps_current_session_and_revokes_others(app):
+    async with new_client(app) as current, new_client(app) as other:
+        registered = await current.post(
+            f"{PREFIX}/auth/register",
+            json={"username": "passuser", "password": "secret12345"},
+        )
+        assert registered.status_code == 200
+        assert (
+            await other.post(
+                f"{PREFIX}/auth/login",
+                json={"username": "passuser", "password": "secret12345"},
+            )
+        ).status_code == 200
+        assert (await other.get(f"{PREFIX}/auth/me")).status_code == 200
+
+        changed = await current.post(
+            f"{PREFIX}/auth/password",
+            json={"old_password": "secret12345", "new_password": "newsecret12345"},
+        )
+        assert changed.status_code == 204
+        assert (await current.get(f"{PREFIX}/auth/me")).status_code == 200
+        assert (await other.get(f"{PREFIX}/auth/me")).status_code == 401
+        assert (
+            await other.post(
+                f"{PREFIX}/auth/login",
+                json={"username": "passuser", "password": "newsecret12345"},
+            )
+        ).status_code == 200
+
+
 async def test_pages_escape_user_input_and_block_open_redirect(app):
     async with new_client(app) as client:
         page = await client.get(

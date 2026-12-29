@@ -7,7 +7,7 @@ HTTP 生成不落库，前端拿到内容后自己保存；只有定时任务会
 """
 
 import re
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -104,12 +104,21 @@ def _in_period(value: date | None, start: date, end: date) -> bool:
     return value is not None and start <= value <= end
 
 
+def _local_date(value: datetime | None) -> date | None:
+    """按服务器本地时区取日期；入库时间是 UTC，跨零点不能直接取 .date()。"""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone().date()
+
+
 def _created_date(todo: Todo) -> date | None:
-    return todo.created_at.date() if todo.created_at else None
+    return _local_date(todo.created_at)
 
 
 def _date_of(value: datetime | None) -> date | None:
-    return value.date() if value else None
+    return _local_date(value)
 
 
 def _project_rank(status: str) -> int:
@@ -164,7 +173,7 @@ def _has_status_change(project: Project, start: date, end: date) -> bool:
         if not isinstance(item, dict) or not item.get("startedAt"):
             continue
         parsed = parse_iso_datetime(str(item.get("startedAt")))
-        if parsed and _in_period(parsed.date(), start, end):
+        if parsed and _in_period(_local_date(parsed), start, end):
             return True
     return False
 
@@ -242,10 +251,16 @@ def _brief(text: str | None, limit: int = 200) -> str:
 
 def _commit_date(commit: dict) -> date | None:
     """只接受带时区偏移的时间；和插件一致，无偏移提交不进周期统计。"""
-    parsed = parse_iso_datetime(str(commit.get("authoredAt") or ""))
-    if parsed is None or parsed.tzinfo is None:
+    raw = str(commit.get("authoredAt") or "").strip()
+    if not raw:
         return None
-    return parsed.date()
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return _local_date(parsed)
 
 
 def _commit_line(commit: dict) -> str:
@@ -316,7 +331,7 @@ def _append_note_list(
         if note.todos:
             extras.append(f"关联待办 {len(note.todos)} 条")
         if note.updated_at:
-            extras.append(f"更新于 {note.updated_at.date()}")
+            extras.append(f"更新于 {_local_date(note.updated_at)}")
         line = f"   - 《{note.title}》"
         if extras:
             line += f"（{'；'.join(extras)}）"
@@ -387,7 +402,9 @@ def build_prompt(
     ]
     high_open = [t for t in open_todos if t.priority == "HIGH"]
 
-    active_notes = [n for n in source_notes if _in_period(n.updated_at.date(), start, end)]
+    active_notes = [
+        n for n in source_notes if _in_period(_local_date(n.updated_at), start, end)
+    ]
     active_names = {project.name for project in active_projects}
 
     # 一个项目可能有多个仓库：合并各自的提交，按 (仓库, hash) 去重后统一倒序
@@ -481,11 +498,12 @@ def build_prompt(
             if not isinstance(item, dict) or not item.get("startedAt"):
                 continue
             parsed = parse_iso_datetime(str(item.get("startedAt")))
-            if parsed and _in_period(parsed.date(), start, end):
+            day = _local_date(parsed)
+            if day and _in_period(day, start, end):
                 label = STATUS_LABELS.get(
                     normalize_status(item.get("status")), str(item.get("status"))
                 )
-                rendered.append(f"{parsed.date()} {label}")
+                rendered.append(f"{day} {label}")
         return rendered
 
     def render_project(index: int, project: Project) -> None:

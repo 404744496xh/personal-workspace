@@ -248,7 +248,12 @@ async def logout_all(session: AsyncSession, user: User) -> None:
 
 
 async def change_password(
-    session: AsyncSession, user: User, old_password: str, new_password: str
+    session: AsyncSession,
+    user: User,
+    old_password: str,
+    new_password: str,
+    *,
+    current_token: str | None = None,
 ) -> None:
     if not _verify(old_password or "", user.password_hash):
         raise ApiError.bad_request("原密码不正确")
@@ -256,8 +261,11 @@ async def change_password(
         raise ApiError.bad_request("新密码不能与原密码相同")
     validate_password(new_password)
     user.password_hash = hash_password(new_password)
-    # 改密后让其他设备下线，只保留当前会话由前端重新登录
-    await session.execute(delete(UserSession).where(UserSession.user_id == user.id))
+    # 改密后让其他设备下线；当前浏览器的会话继续有效
+    conditions = [UserSession.user_id == user.id]
+    if current_token:
+        conditions.append(UserSession.token_hash != _digest(current_token))
+    await session.execute(delete(UserSession).where(*conditions))
     await session.commit()
 
 

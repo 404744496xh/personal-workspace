@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime
 
 from app.core.ai import AiClient
 from app.modules.reports import service as report
@@ -22,6 +22,17 @@ def test_extract_plan_returns_only_plan_section():
     assert "承接新需求" in plan
     assert "旧报告正文-不应出现" not in plan
     assert "不要带上这段" not in plan
+
+
+def test_report_dates_use_local_timezone_and_reject_offsetless_commits():
+    moment = datetime(2026, 12, 13, 23, 30, tzinfo=UTC)
+    assert report._local_date(moment) == moment.astimezone().date()
+    assert report._local_date(moment.replace(tzinfo=None)) == moment.astimezone().date()
+    assert report._commit_date({"authoredAt": "2026-12-01T10:00:00"}) is None
+    assert (
+        report._commit_date({"authoredAt": moment.isoformat()})
+        == moment.astimezone().date()
+    )
 
 
 def test_previous_report_titles_for_week_and_month():

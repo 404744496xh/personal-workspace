@@ -81,6 +81,59 @@ async def test_api_ai_chat_returns_suggestion_and_masks_secrets(client, monkeypa
     assert messages[-1] == {"role": "user", "content": "帮我写创建用户的 JSON 请求体"}
 
 
+async def test_api_ai_chat_masks_body_secrets_and_restores_suggestions(client, monkeypatch):
+    captured = {}
+
+    async def fake_chat(self, messages, *, temperature=0):
+        captured["system"] = messages[0]["content"]
+        return json.dumps(
+            {
+                "reply": "已更新",
+                "suggestion": {
+                    "body": {
+                        "name": "新名字",
+                        "password": "***",
+                        "access_token": "***",
+                    }
+                },
+            },
+            ensure_ascii=False,
+        )
+
+    monkeypatch.setattr(AiClient, "chat", fake_chat)
+    response = await client.post(
+        f"{PREFIX}/apis/ai/chat",
+        json=chat_payload(
+            body=json.dumps(
+                {
+                    "name": "旧名字",
+                    "password": "old-secret",
+                    "access_token": "body-token",
+                },
+                ensure_ascii=False,
+            ),
+            response={
+                "statusCode": 200,
+                "statusText": "OK",
+                "durationMs": 10,
+                "headers": [],
+                "body": json.dumps({"refresh_token": "resp-secret"}),
+            },
+        ),
+    )
+    assert response.status_code == 200
+    system_prompt = captured["system"]
+    assert "old-secret" not in system_prompt
+    assert "body-token" not in system_prompt
+    assert "resp-secret" not in system_prompt
+    restored = json.loads(response.json()["suggestion"]["body"])
+    assert restored == {
+        "name": "新名字",
+        "password": "old-secret",
+        "access_token": "body-token",
+    }
+
+
 async def test_api_ai_chat_falls_back_to_plain_text(client, monkeypatch):
     async def fake_chat(self, messages, *, temperature=0):
         return "抱歉，需要你补充接口支持的字段。"

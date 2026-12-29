@@ -73,6 +73,7 @@ SYSTEM_PROMPT = """你是个人工作台 API 调试页的 AI 助手。用户会�
 - 如果用户粘贴了接口文档或自然语言需求要新建请求，可在 suggestion 里给出 method、url、params、headers、bodyType、body 中需要的字段。
 - 如果系统提示里带了「工作台补充数据」（当前项目接口文档、环境信息等），写请求体/参数或解释响应时优先依据其中的真实字段、枚举和示例；文档没覆盖的字段明确说明还缺什么，不要编造。接口清单只用于确认路径与方法，不要引用清单里不存在的接口。
 - bodyType 为 form-data 时，当前表单字段在 formFields 中；suggestion 不支持修改 formFields，如需调整请在 reply 里给出字段建议由用户手动修改。
+- 上下文中请求体/响应体里的敏感字段值已用 "***" 代替；生成的新 body 如果保留这些字段，请把对应值保持为 "***"，后端会自动还原原值。
 """
 
 
@@ -95,6 +96,75 @@ def _mask_items(items: list[KeyValueItem], limit: int = 50) -> list[dict]:
             row["description"] = item.description
         result.append(row)
     return result
+
+
+def _mask_json_value(value):
+    if isinstance(value, dict):
+        result = {}
+        for key, item in value.items():
+            if SENSITIVE_KEY.search(str(key)) and isinstance(item, str) and item:
+                result[key] = "***"
+            else:
+                result[key] = _mask_json_value(item)
+        return result
+    if isinstance(value, list):
+        return [_mask_json_value(item) for item in value]
+    return value
+
+
+def _mask_body(body: str) -> str:
+    """JSON 请求/响应体里的密码、token 等敏感字段发给模型前先替换成 ***。"""
+    raw = body or ""
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return raw
+    masked = _mask_json_value(parsed)
+    if masked == parsed:
+        return raw
+    return json.dumps(masked, ensure_ascii=False, indent=2)
+
+
+def _restore_sensitive_body(new_body: str, original_body: str) -> str:
+    """模型保留的 *** 占位符用原请求体里的真实值还原，避免应用建议时把凭据覆盖掉。"""
+    try:
+        new_value = json.loads(new_body or "")
+        original = json.loads(original_body or "")
+    except ValueError:
+        return new_body
+
+    def restore(current, original_value) -> bool:
+        changed = False
+        if isinstance(current, dict) and isinstance(original_value, dict):
+            for key, item in list(current.items()):
+                if key not in original_value:
+                    continue
+                old = original_value[key]
+                if (
+                    SENSITIVE_KEY.search(str(key))
+                    and item == "***"
+                    and isinstance(old, str)
+                    and old
+                ):
+                    current[key] = old
+                    changed = True
+                elif isinstance(item, (dict, list)) and isinstance(old, (dict, list)):
+                    if restore(item, old):
+                        changed = True
+        elif isinstance(current, list) and isinstance(original_value, list):
+            for index, item in enumerate(current):
+                if index >= len(original_value):
+                    continue
+                if isinstance(item, (dict, list)) and isinstance(
+                    original_value[index], (dict, list)
+                ):
+                    if restore(item, original_value[index]):
+                        changed = True
+        return changed
+
+    if not restore(new_value, original):
+        return new_body
+    return json.dumps(new_value, ensure_ascii=False, indent=2)
 
 
 def _mask_form_fields(items: list[ApiFormField], limit: int = 50) -> list[dict]:
@@ -121,7 +191,7 @@ def context_payload(context: ApiAiRequestContext) -> dict:
             "durationMs": context.response.duration_ms,
             "error": _clip(context.response.error, 2000),
             "headers": _mask_items(context.response.headers, 30),
-            "body": _clip(context.response.body),
+            "body": _clip(_mask_body(context.response.body)),
         }
     return {
         "title": context.title,
@@ -133,7 +203,7 @@ def context_payload(context: ApiAiRequestContext) -> dict:
         "method": context.method,
         "url": context.url,
         "bodyType": context.body_type,
-        "body": _clip(context.body),
+        "body": _clip(_mask_body(context.body)),
         "formFields": _mask_form_fields(context.form_fields),
         "params": _mask_items(context.params),
         "headers": _mask_items(context.headers),
@@ -545,4 +615,9 @@ async def chat(
     ]
     messages.extend(conversation)
     raw = await client.chat(messages)
-    return parse_output(raw)
+    answer = parse_output(raw)
+    if answer.suggestion is not None and answer.suggestion.body:
+        answer.suggestion.body = _restore_sensitive_body(
+            answer.suggestion.body, payload.context.body
+        )
+    return answer
