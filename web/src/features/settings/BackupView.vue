@@ -289,7 +289,7 @@ onMounted(() => {
         <div class="min-w-0">
           <h3 class="text-[16px] font-semibold tracking-[-0.01em]">备份列表</h3>
           <p class="mt-1 max-w-[760px] text-[13px] leading-relaxed text-[#52525b] dark:text-[#a1a1a1]">
-            ZIP 包含待办、项目、命令、文档、图、Skill 包、项目 AGENTS、项目架构、Git 历史、文档模板与设置，以及文档引用的图片附件；单包最大 512MB。关联的本地文件夹默认不导出，需要时在下方勾选。备份保存在服务器上，可随时下载、恢复或删除。
+            ZIP 包含待办、项目、命令、文档、图、API 请求与发送历史、附件（含未引用附件）、Skill 包、项目 AGENTS、项目架构与增量状态、Git 提交与分支、笔记文件夹、设置与文档模板；单包最大 512MB。不含保险箱、账号令牌与浏览器本地偏好；关联的本地文件夹默认不导出，需要时在下方勾选。备份保存在服务器上，可随时下载、恢复或删除。
           </p>
         </div>
         <div class="flex flex-wrap gap-2">

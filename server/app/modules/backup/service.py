@@ -33,6 +33,7 @@ from app.modules.apis.schemas import (
 )
 from app.modules.apis.service import normalize_auth, normalize_form_fields, normalize_items
 from app.modules.attachments import service as attachment_service
+from app.modules.attachments.models import Attachment
 from app.modules.backup import local_folders as project_local_folders
 from app.modules.backup.models import WorkspaceBackup
 from app.modules.backup.schemas import BackupCounts, BackupSnapshotView
@@ -54,6 +55,8 @@ from app.modules.projects.models import Project, ProjectAgents, ProjectGitHistor
 from app.modules.projects.schemas import ProjectEnvironmentAuth, default_environments
 from app.modules.projects.service import REPORT_PROJECT_TAG, list_projects
 from app.modules.projects.views import project_view
+from app.modules.rag import service as rag
+from app.modules.rag.models import Chunk
 from app.modules.settings.models import WorkspaceSettings
 from app.modules.settings.service import get_settings
 from app.modules.skills.models import Skill
@@ -61,7 +64,7 @@ from app.modules.skills.service import list_skills, skill_view
 from app.modules.todos.models import Todo
 from app.modules.todos.service import list_todos
 from app.modules.todos.views import todo_view
-from app.modules.wiki.models import ProjectWiki
+from app.modules.wiki.models import ProjectWiki, ProjectWikiState
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +79,14 @@ MAX_ATTACHMENTS = 2000
 
 def _ndjson(entries: list[dict]) -> str:
     return "\n".join(json.dumps(entry, ensure_ascii=False) for entry in entries)
+
+
+def _replace_urls(text: str, url_map: dict[str, str]) -> str:
+    """把正文里指向旧站点的附件地址替换成导入后的新地址。"""
+    for old_url in sorted(url_map, key=len, reverse=True):
+        if old_url:
+            text = text.replace(old_url, url_map[old_url])
+    return text
 
 
 def _unique_upload_name(storage: Storage, raw: str | None) -> str:
@@ -99,7 +110,8 @@ async def _collect_attachments(
 ) -> tuple[list[dict], list[str]]:
     target = store or LocalAttachmentStore(storage)
     entries: list[dict] = []
-    seen: set[str] = set()
+    by_url: dict[str, dict] = {}
+    by_attachment_id: dict[str, dict] = {}
     warnings: list[str] = []
 
     def add(
@@ -108,9 +120,21 @@ async def _collect_attachments(
         media_type: str,
         data: bytes,
         attachment_id: str | None = None,
+        created_at=None,
+        origin: str | None = None,
     ) -> None:
         if len(data) > MAX_ATTACHMENT_BYTES:
             warnings.append(f"附件过大已跳过：{filename}")
+            return
+        existing = by_attachment_id.get(attachment_id) if attachment_id else None
+        if existing is not None:
+            aliases = existing.setdefault("aliases", [])
+            if url != existing["url"] and url not in aliases:
+                aliases.append(url)
+            by_url[url] = existing
+            return
+        if len(entries) >= MAX_ATTACHMENTS:
+            warnings.append("附件数量超过上限，其余未导出")
             return
         digest = hashlib.sha256(data).hexdigest()
         item = {
@@ -124,15 +148,48 @@ async def _collect_attachments(
         }
         if attachment_id:
             item["attachmentId"] = attachment_id
+        if created_at:
+            item["createdAt"] = isoformat(created_at)
+        if origin:
+            item["origin"] = origin
         entries.append(item)
+        by_url[url] = item
+        if attachment_id:
+            by_attachment_id[attachment_id] = item
+
+    # 附件表里的全部附件都导出，避免未在正文引用的上传文件丢失
+    rows = list(
+        await session.scalars(
+            select(Attachment)
+            .where(Attachment.owner == owner)
+            .order_by(Attachment.created_at.asc())
+        )
+    )
+    for row in rows:
+        url = attachment_service.url_of(row)
+        if url in by_url:
+            continue
+        try:
+            data = await attachment_service.read(target, row)
+        except ApiError:
+            warnings.append(f"附件文件缺失：{url}")
+            continue
+        add(
+            url,
+            row.filename,
+            row.content_type,
+            data,
+            row.id,
+            row.created_at,
+            row.origin,
+        )
 
     for note in notes:
         content = note.content or ""
         for attachment_id in ATTACHMENT_PATTERN.findall(content):
             url = f"/attachments/{attachment_id}"
-            if url in seen:
+            if url in by_url:
                 continue
-            seen.add(url)
             row = await attachment_service.find(session, owner, attachment_id)
             if row is None:
                 warnings.append(f"附件不存在：{url}")
@@ -142,21 +199,43 @@ async def _collect_attachments(
             except ApiError:
                 warnings.append(f"附件文件缺失：{url}")
                 continue
-            add(url, row.filename, row.content_type, data, row.id)
+            add(
+                url,
+                row.filename,
+                row.content_type,
+                data,
+                row.id,
+                row.created_at,
+                row.origin,
+            )
 
         for filename in UPLOAD_PATTERN.findall(content):
             url = f"/uploads/{filename}"
-            if url in seen:
+            if url in by_url:
                 continue
-            seen.add(url)
             row = await attachment_service.find_legacy(session, owner, filename)
             if row is not None:
+                if row.id in by_attachment_id:
+                    existing = by_attachment_id[row.id]
+                    aliases = existing.setdefault("aliases", [])
+                    if url != existing["url"] and url not in aliases:
+                        aliases.append(url)
+                    by_url[url] = existing
+                    continue
                 try:
                     data = await attachment_service.read(target, row)
                 except ApiError:
                     warnings.append(f"附件文件缺失：{url}")
                     continue
-                add(url, row.filename, row.content_type, data, row.id)
+                add(
+                    url,
+                    row.filename,
+                    row.content_type,
+                    data,
+                    row.id,
+                    row.created_at,
+                    row.origin,
+                )
                 continue
             if not storage.exists(f"uploads/{filename}"):
                 warnings.append(f"附件缺失：{filename}")
@@ -183,6 +262,13 @@ async def export_zip(
     commands = await list_commands(session, owner)
     api_requests = list(
         await session.scalars(select(ApiRequest).where(ApiRequest.owner == owner))
+    )
+    api_history = list(
+        await session.scalars(
+            select(ApiCallHistory)
+            .where(ApiCallHistory.owner == owner)
+            .order_by(ApiCallHistory.created_at.asc())
+        )
     )
     work_notes = await list_notes(session, owner, "")
     study_notes = list(
@@ -227,6 +313,11 @@ async def export_zip(
             select(ProjectWiki).where(ProjectWiki.owner == owner)
         )
     )
+    wiki_states = list(
+        await session.scalars(
+            select(ProjectWikiState).where(ProjectWikiState.owner == owner)
+        )
+    )
     settings = await get_settings(session, owner)
     templates_row = await session.scalar(
         select(NoteTemplateSet).where(NoteTemplateSet.owner == owner)
@@ -237,12 +328,16 @@ async def export_zip(
     )
     entries: list[dict] = []
     for project in projects:
-        entries.append({"type": "project", "data": project_view(project).model_dump(by_alias=True)})
+        data = project_view(project).model_dump(by_alias=True)
+        data["createdAt"] = isoformat(project.created_at)
+        data["updatedAt"] = isoformat(project.updated_at)
+        entries.append({"type": "project", "data": data})
     for todo in todos:
         data = todo_view(todo).model_dump(by_alias=True)
         # 循环任务的系列标识不在 API 契约里，但备份必须保留，否则导入后无法续期
         data["seriesId"] = todo.series_id
         data["generatedFrom"] = todo.generated_from
+        data["updatedAt"] = isoformat(todo.updated_at)
         entries.append({"type": "todo", "data": data})
     for command in commands:
         entries.append(
@@ -256,6 +351,8 @@ async def export_zip(
                     "category": command.category,
                     "project": command.project,
                     "tags": list(command.tags or []),
+                    "createdAt": isoformat(command.created_at),
+                    "updatedAt": isoformat(command.updated_at),
                 },
             }
         )
@@ -273,6 +370,7 @@ async def export_zip(
                     "module": note.module,
                     "todos": list(note.todos or []),
                     "purpose": "work",
+                    "createdAt": isoformat(note.created_at),
                     "updatedAt": isoformat(note.updated_at),
                 },
             }
@@ -287,6 +385,7 @@ async def export_zip(
                     "content": note.content,
                     "summary": note.summary,
                     "purpose": "study",
+                    "createdAt": isoformat(note.created_at),
                     "updatedAt": isoformat(note.updated_at),
                 },
             }
@@ -314,7 +413,30 @@ async def export_zip(
                     "sourceKey": item.source_key,
                     "sourceOrder": item.source_order,
                     "sourceUrl": item.source_url,
+                    "createdAt": isoformat(item.created_at),
                     "updatedAt": isoformat(item.updated_at),
+                },
+            }
+        )
+    for item in api_history:
+        entries.append(
+            {
+                "type": "apiHistory",
+                "data": {
+                    "name": item.name,
+                    "project": item.project,
+                    "requestName": item.request_name,
+                    "title": item.title or "",
+                    "method": item.method or "GET",
+                    "url": item.url or "",
+                    "environment": item.environment,
+                    "snapshot": dict(item.snapshot or {}),
+                    "statusCode": item.status_code,
+                    "statusText": item.status_text or "",
+                    "durationMs": item.duration_ms,
+                    "sizeBytes": item.size_bytes,
+                    "error": item.error,
+                    "createdAt": isoformat(item.created_at),
                 },
             }
         )
@@ -330,6 +452,7 @@ async def export_zip(
                     "module": diagram.module,
                     "todos": list(diagram.todos or []),
                     "purpose": "work",
+                    "createdAt": isoformat(diagram.created_at),
                     "updatedAt": isoformat(diagram.updated_at),
                 },
             }
@@ -343,6 +466,7 @@ async def export_zip(
                     "title": diagram.title,
                     "scene": diagram.scene or "",
                     "purpose": "study",
+                    "createdAt": isoformat(diagram.created_at),
                     "updatedAt": isoformat(diagram.updated_at),
                 },
             }
@@ -356,6 +480,8 @@ async def export_zip(
                     "title": folder.title,
                     "parentId": folder.parent_id,
                     "position": folder.position,
+                    "createdAt": isoformat(folder.created_at),
+                    "updatedAt": isoformat(folder.updated_at),
                 },
             }
         )
@@ -367,11 +493,15 @@ async def export_zip(
                     "kind": placement.kind,
                     "name": placement.name,
                     "folderId": placement.folder_id,
+                    "updatedAt": isoformat(placement.updated_at),
                 },
             }
         )
     for skill in skills:
-        entries.append({"type": "skill", "data": skill_view(skill)})
+        data = skill_view(skill)
+        data["createdAt"] = isoformat(skill.created_at)
+        data["updatedAt"] = isoformat(skill.updated_at)
+        entries.append({"type": "skill", "data": data})
     for item in agents:
         entries.append(
             {
@@ -379,6 +509,7 @@ async def export_zip(
                 "data": {
                     "project": item.project,
                     "content": item.content,
+                    "createdAt": isoformat(item.created_at),
                     "updatedAt": isoformat(item.updated_at),
                 },
             }
@@ -392,6 +523,9 @@ async def export_zip(
                     "repo": item.repo or "",
                     "importedAt": isoformat(item.imported_at),
                     "commits": list(item.commits or []),
+                    "branches": list(item.branches or []),
+                    "createdAt": isoformat(item.created_at),
+                    "updatedAt": isoformat(item.updated_at),
                 },
             }
         )
@@ -410,12 +544,33 @@ async def export_zip(
                     "repo": item.repo or "",
                     "revision": item.revision,
                     "generatedAt": isoformat(item.generated_at),
+                    "createdAt": isoformat(item.created_at),
+                    "updatedAt": isoformat(item.updated_at),
+                },
+            }
+        )
+    for item in wiki_states:
+        entries.append(
+            {
+                "type": "wikiState",
+                "data": {
+                    "project": item.project,
+                    "repo": item.repo or "",
+                    "revision": item.revision or "",
+                    "inventory": item.inventory or {},
+                    "createdAt": isoformat(item.created_at),
                     "updatedAt": isoformat(item.updated_at),
                 },
             }
         )
     entries.append({"type": "settings", "data": settings.model_dump(by_alias=True)})
     if templates_row is not None and templates_row.templates is not None:
+        entries.append(
+            {
+                "type": "noteTemplateSet",
+                "data": {"updatedAt": isoformat(templates_row.updated_at)},
+            }
+        )
         for template in templates_row.templates:
             entries.append({"type": "noteTemplate", "data": template})
 
@@ -662,6 +817,10 @@ async def _import_zip_payload(
             ProjectAgents,
             ProjectGitHistory,
             ProjectWiki,
+            ProjectWikiState,
+            NoteTemplateSet,
+            Attachment,
+            Chunk,
             NotebookItem,
             NotebookFolder,
             Project,
@@ -672,7 +831,10 @@ async def _import_zip_payload(
     # 附件落盘，再把正文里的旧 URL 换成新地址；新附件进内容寻址存储，旧格式仍写 uploads/
     url_map: dict[str, str] = {}
     for item, payload in prepared:
-        url = str(item.get("url") or "")
+        urls = [str(item.get("url") or "")]
+        urls.extend(str(alias) for alias in (item.get("aliases") or []) if alias)
+        urls = [url for url in urls if url]
+        url = urls[0] if urls else ""
         if item.get("attachmentId") or url.startswith("/attachments/"):
             row = await attachment_service.save(
                 session,
@@ -681,9 +843,13 @@ async def _import_zip_payload(
                 str(item.get("filename") or "attachment"),
                 item.get("mediaType"),
                 payload,
+                origin="LEGACY" if item.get("origin") == "LEGACY" else "USER",
+                created_at=parse_dt(item.get("createdAt")),
                 strict=False,
             )
-            url_map[url] = attachment_service.url_of(row)
+            new_url = attachment_service.url_of(row)
+            for old_url in urls:
+                url_map[old_url] = new_url
             continue
         filename = _unique_upload_name(storage, item.get("filename"))
         storage.write(f"uploads/{filename}", payload)
@@ -713,6 +879,10 @@ async def _import_zip_payload(
         project_repos[new] = repos
         modules = [str(item) for item in record.get("modules") or []]
         history = record.get("statusHistory") or []
+        note = record.get("note")
+        if note is not None:
+            note = _replace_urls(str(note), url_map)
+        created_at = parse_dt(record.get("createdAt")) or utcnow()
         session.add(
             Project(
                 name=new,
@@ -728,12 +898,14 @@ async def _import_zip_payload(
                     for item in history
                     if isinstance(item, dict)
                 ],
-                note=record.get("note"),
+                note=note,
                 environments=_import_environments(record),
                 swagger_url=str(record.get("swaggerUrl") or "").strip()[:2048] or None,
                 repos=project_repos.get(new, []),
                 tags=_import_project_tags(record),
                 source="AGENT" if record.get("source") == "AGENT" else "USER",
+                created_at=created_at,
+                updated_at=parse_dt(record.get("updatedAt")) or created_at,
             )
         )
     await session.commit()
@@ -741,6 +913,7 @@ async def _import_zip_payload(
     todo_name_map: dict[str, str] = {}
     note_name_map: dict[str, str] = {}
     diagram_name_map: dict[str, str] = {}
+    api_request_map: dict[str, str] = {}
     generated_from: dict[str, str] = {}
     for entry in entries:
         if entry.get("type") != "todo":
@@ -774,6 +947,7 @@ async def _import_zip_payload(
                 series_id=record.get("seriesId"),
                 source="AGENT" if record.get("source") == "AGENT" else "USER",
                 created_at=parse_dt(record.get("createdAt")) or utcnow(),
+                updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
             )
         )
     await session.commit()
@@ -792,6 +966,7 @@ async def _import_zip_payload(
         kind = entry.get("type")
         record = entry.get("data") or {}
         if kind == "command":
+            command_created = parse_dt(record.get("createdAt")) or utcnow()
             session.add(
                 QuickCommand(
                     name=str(uuid4()),
@@ -802,18 +977,18 @@ async def _import_zip_payload(
                     category=record.get("category"),
                     project=project_map.get(str(record.get("project") or "")),
                     tags=[str(item) for item in record.get("tags") or []][:10],
+                    created_at=command_created,
+                    updated_at=parse_dt(record.get("updatedAt")) or command_created,
                 )
             )
         elif kind == "note":
-            content = str(record.get("content") or "")
-            # 先替换更长的绝对地址，避免只剩主机名指向旧站点
-            for old_url in sorted(url_map, key=len, reverse=True):
-                if old_url:
-                    content = content.replace(old_url, url_map[old_url])
+            content = _replace_urls(str(record.get("content") or ""), url_map)
             old_note_name = str(record.get("name") or "")
             new_note_name = str(uuid4())
             if old_note_name:
                 note_name_map[old_note_name] = new_note_name
+            note_created = parse_dt(record.get("createdAt")) or utcnow()
+            note_updated = parse_dt(record.get("updatedAt")) or note_created
             if record.get("purpose") == "study":
                 session.add(
                     NotebookNote(
@@ -822,7 +997,8 @@ async def _import_zip_payload(
                         title=str(record.get("title") or "")[:200],
                         content=content,
                         summary=record.get("summary"),
-                        updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
+                        created_at=note_created,
+                        updated_at=note_updated,
                     )
                 )
             else:
@@ -841,13 +1017,18 @@ async def _import_zip_payload(
                             for item in record.get("todos") or []
                             if todo_name_map.get(str(item))
                         ],
-                        updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
+                        created_at=note_created,
+                        updated_at=note_updated,
                     )
                 )
         elif kind == "apiRequest":
+            old_request_name = str(record.get("name") or "")
+            new_request_name = str(uuid4())
+            if old_request_name:
+                api_request_map[old_request_name] = new_request_name
             session.add(
                 ApiRequest(
-                    name=str(uuid4()),
+                    name=new_request_name,
                     owner=owner,
                     title=str(record.get("title") or "")[:200],
                     project=project_map.get(str(record.get("project") or "")),
@@ -872,7 +1053,51 @@ async def _import_zip_payload(
                         else None
                     ),
                     source_url=str(record.get("sourceUrl") or "")[:2048] or None,
+                    created_at=parse_dt(record.get("createdAt")) or utcnow(),
                     updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
+                )
+            )
+        elif kind == "apiHistory":
+            old_request_name = str(record.get("requestName") or "")
+            snapshot = record.get("snapshot")
+            history_created = parse_dt(record.get("createdAt")) or utcnow()
+            status_code = record.get("statusCode")
+            session.add(
+                ApiCallHistory(
+                    name=str(uuid4()),
+                    owner=owner,
+                    project=project_map.get(str(record.get("project") or "")),
+                    request_name=(
+                        api_request_map.get(old_request_name)
+                        if old_request_name
+                        else None
+                    ),
+                    title=str(record.get("title") or "")[:200],
+                    method=_import_method(record.get("method")),
+                    url=str(record.get("url") or "")[:4096],
+                    environment=record.get("environment") or None,
+                    snapshot=snapshot if isinstance(snapshot, dict) else {},
+                    status_code=(
+                        status_code
+                        if isinstance(status_code, int)
+                        and not isinstance(status_code, bool)
+                        else None
+                    ),
+                    status_text=str(record.get("statusText") or "")[:100],
+                    duration_ms=(
+                        record.get("durationMs")
+                        if isinstance(record.get("durationMs"), int)
+                        and not isinstance(record.get("durationMs"), bool)
+                        else None
+                    ),
+                    size_bytes=(
+                        record.get("sizeBytes")
+                        if isinstance(record.get("sizeBytes"), int)
+                        and not isinstance(record.get("sizeBytes"), bool)
+                        else None
+                    ),
+                    error=str(record.get("error")) if record.get("error") is not None else None,
+                    created_at=history_created,
                 )
             )
         elif kind == "diagram":
@@ -880,14 +1105,18 @@ async def _import_zip_payload(
             new_diagram_name = str(uuid4())
             if old_diagram_name:
                 diagram_name_map[old_diagram_name] = new_diagram_name
+            scene = _replace_urls(str(record.get("scene") or ""), url_map)
+            diagram_created = parse_dt(record.get("createdAt")) or utcnow()
+            diagram_updated = parse_dt(record.get("updatedAt")) or diagram_created
             if record.get("purpose") == "study":
                 session.add(
                     NotebookDiagram(
                         name=new_diagram_name,
                         owner=owner,
                         title=str(record.get("title") or "")[:200],
-                        scene=str(record.get("scene") or ""),
-                        updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
+                        scene=scene,
+                        created_at=diagram_created,
+                        updated_at=diagram_updated,
                     )
                 )
             else:
@@ -896,7 +1125,7 @@ async def _import_zip_payload(
                         name=new_diagram_name,
                         owner=owner,
                         title=str(record.get("title") or "")[:200],
-                        scene=str(record.get("scene") or ""),
+                        scene=scene,
                         project=project_map.get(str(record.get("project") or "")),
                         module=record.get("module"),
                         todos=[
@@ -904,10 +1133,12 @@ async def _import_zip_payload(
                             for item in record.get("todos") or []
                             if todo_name_map.get(str(item))
                         ],
-                        updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
+                        created_at=diagram_created,
+                        updated_at=diagram_updated,
                     )
                 )
         elif kind == "skill":
+            skill_created = parse_dt(record.get("createdAt")) or utcnow()
             session.add(
                 Skill(
                     name=str(uuid4()),
@@ -924,18 +1155,22 @@ async def _import_zip_payload(
                     tags=[str(item) for item in record.get("tags") or []][:10],
                     files=record.get("files") or [],
                     source="AGENT" if record.get("source") == "AGENT" else "USER",
+                    created_at=skill_created,
+                    updated_at=parse_dt(record.get("updatedAt")) or skill_created,
                 )
             )
         elif kind == "agents":
             project = project_map.get(str(record.get("project") or ""))
             if project:
+                agent_created = parse_dt(record.get("createdAt")) or utcnow()
                 session.add(
                     ProjectAgents(
                         name=str(uuid4()),
                         owner=owner,
                         project=project,
-                        content=str(record.get("content") or ""),
-                        updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
+                        content=_replace_urls(str(record.get("content") or ""), url_map),
+                        created_at=agent_created,
+                        updated_at=parse_dt(record.get("updatedAt")) or agent_created,
                     )
                 )
         elif kind == "git":
@@ -945,6 +1180,7 @@ async def _import_zip_payload(
                 repos = project_repos.get(project) or []
                 if not repo and repos:
                     repo = str(repos[0].get("id") or "")
+                git_created = parse_dt(record.get("createdAt")) or utcnow()
                 session.add(
                     ProjectGitHistory(
                         name=str(uuid4()),
@@ -952,13 +1188,17 @@ async def _import_zip_payload(
                         project=project,
                         repo=repo,
                         commits=record.get("commits") or [],
+                        branches=record.get("branches") or [],
                         imported_at=parse_dt(record.get("importedAt")) or utcnow(),
+                        created_at=git_created,
+                        updated_at=parse_dt(record.get("updatedAt")) or git_created,
                     )
                 )
         elif kind == "wiki":
             project = project_map.get(str(record.get("project") or ""))
             slug = str(record.get("slug") or "").strip()[:64]
             if project and slug:
+                wiki_created = parse_dt(record.get("createdAt")) or utcnow()
                 session.add(
                     ProjectWiki(
                         name=str(uuid4()),
@@ -969,11 +1209,29 @@ async def _import_zip_payload(
                         kind=str(record.get("kind") or "module")[:16],
                         module=record.get("module"),
                         summary=record.get("summary"),
-                        html=str(record.get("html") or ""),
+                        html=_replace_urls(str(record.get("html") or ""), url_map),
                         repo=str(record.get("repo") or "") or None,
                         revision=record.get("revision"),
                         generated_at=parse_dt(record.get("generatedAt")) or utcnow(),
-                        updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
+                        created_at=wiki_created,
+                        updated_at=parse_dt(record.get("updatedAt")) or wiki_created,
+                    )
+                )
+        elif kind == "wikiState":
+            project = project_map.get(str(record.get("project") or ""))
+            if project:
+                state_created = parse_dt(record.get("createdAt")) or utcnow()
+                inventory = record.get("inventory")
+                session.add(
+                    ProjectWikiState(
+                        name=str(uuid4()),
+                        owner=owner,
+                        project=project,
+                        repo=str(record.get("repo") or "")[:64],
+                        revision=str(record.get("revision") or "")[:64],
+                        inventory=inventory if isinstance(inventory, dict) else {},
+                        created_at=state_created,
+                        updated_at=parse_dt(record.get("updatedAt")) or state_created,
                     )
                 )
     await session.commit()
@@ -985,14 +1243,15 @@ async def _import_zip_payload(
             continue
         record = entry.get("data") or {}
         old_id = str(record.get("id") or "")
+        folder_created = parse_dt(record.get("createdAt")) or utcnow()
         folder = NotebookFolder(
             id=str(uuid4()),
             owner=owner,
             title=str(record.get("title") or "未命名文件夹")[:100],
             parent_id=None,
             position=int(record.get("position") or 0),
-            created_at=utcnow(),
-            updated_at=utcnow(),
+            created_at=folder_created,
+            updated_at=parse_dt(record.get("updatedAt")) or folder_created,
         )
         if old_id:
             folder_map[old_id] = folder.id
@@ -1023,12 +1282,14 @@ async def _import_zip_payload(
                     kind=kind,
                     name=mapped_name,
                     folder_id=folder_id,
-                    updated_at=utcnow(),
+                    updated_at=parse_dt(record.get("updatedAt")) or utcnow(),
                 )
             )
     await session.commit()
 
     imported_templates: list[dict] = []
+    has_template_set = False
+    template_updated_at = None
     for entry in entries:
         if entry.get("type") == "settings":
             row = await session.scalar(
@@ -1038,6 +1299,9 @@ async def _import_zip_payload(
                 session.add(WorkspaceSettings(owner=owner, data=entry.get("data") or {}))
             else:
                 row.data = entry.get("data") or {}
+        elif entry.get("type") == "noteTemplateSet":
+            has_template_set = True
+            template_updated_at = parse_dt((entry.get("data") or {}).get("updatedAt"))
         elif entry.get("type") == "noteTemplate":
             template = {
                 "name": str((entry.get("data") or {}).get("name") or "").strip(),
@@ -1047,14 +1311,17 @@ async def _import_zip_payload(
                 continue
             imported_templates.append(template)
     # 模板是整体替换语义，和插件一致；追加会让重复导入不断产生重复模板
-    if imported_templates:
+    if has_template_set or imported_templates:
         row = await session.scalar(
             select(NoteTemplateSet).where(NoteTemplateSet.owner == owner)
         )
         if row is None:
-            session.add(NoteTemplateSet(owner=owner, templates=imported_templates))
+            row = NoteTemplateSet(owner=owner, templates=imported_templates)
+            session.add(row)
         else:
             row.templates = imported_templates
+        if template_updated_at:
+            row.updated_at = template_updated_at
     await session.commit()
 
     # 备份里选带的关联本地文件夹：项目目录还原到数据目录并关联回项目；笔记目录与旧备份还原为笔记页云端文件夹
@@ -1091,6 +1358,12 @@ async def _import_zip_payload(
                     )
                 except Exception:  # noqa: BLE001 - 本地文件夹损坏不阻塞主备份恢复
                     continue
+
+    # 检索索引是派生数据：导入后重建，避免保留旧条目的分块
+    try:
+        await rag.reindex_all(session, owner)
+    except Exception:  # noqa: BLE001 - 索引失败不影响主备份恢复
+        logger.exception("备份导入后重建检索索引失败")
 
     return {
         "todos": actual["todos"],
