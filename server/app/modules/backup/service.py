@@ -33,6 +33,7 @@ from app.modules.apis.schemas import (
 )
 from app.modules.apis.service import normalize_auth, normalize_form_fields, normalize_items
 from app.modules.attachments import service as attachment_service
+from app.modules.backup import local_folders as project_local_folders
 from app.modules.backup.models import WorkspaceBackup
 from app.modules.backup.schemas import BackupCounts, BackupSnapshotView
 from app.modules.commands.models import QuickCommand
@@ -461,7 +462,12 @@ async def export_zip(
             for index, folder in enumerate(local_folders):
                 path = f"local_folders/{index}.zip"
                 archive.writestr(path, folder["data"])
-                records.append({"name": folder.get("name") or "本地文件夹", "file": path})
+                record = {
+                    key: value for key, value in folder.items() if key != "data"
+                }
+                record["name"] = folder.get("name") or "本地文件夹"
+                record["file"] = path
+                records.append(record)
             archive.writestr(
                 "local_folders.json", json.dumps(records, ensure_ascii=False)
             )
@@ -577,6 +583,48 @@ def _prepare_zip(
 
     _validate_entries(entries)
     return manifest, entries, archive, prepared, actual
+
+
+async def _restore_project_folder(
+    session: AsyncSession,
+    storage: Storage,
+    owner: str,
+    record: dict,
+    payload: bytes,
+    project_map: dict[str, str],
+) -> None:
+    new_project_name = project_map.get(str(record.get("project") or ""))
+    if not new_project_name:
+        return
+    project = await session.get(Project, new_project_name)
+    if project is None:
+        return
+    repos = [dict(item) for item in (project.repos or []) if isinstance(item, dict)]
+    if not repos:
+        return
+    repo_id = str(record.get("repoId") or "")
+    repo = next(
+        (item for item in repos if str(item.get("id") or "") == repo_id), None
+    )
+    if repo is None:
+        if len(repos) != 1:
+            return
+        repo = repos[0]
+    project_title = str(record.get("projectTitle") or project.title or "")
+    project_dir = (
+        project_local_folders.safe_dir_name(project_title, new_project_name[:8])
+        + "-"
+        + new_project_name[:8]
+    )
+    repo_dir = project_local_folders.safe_dir_name(
+        str(repo.get("name") or ""), str(repo.get("id") or "repo")
+    )
+    target = storage.resolve("imported-repos", owner, project_dir, repo_dir)
+    if not project_local_folders.extract_project_folder(payload, target):
+        return
+    repo["localPath"] = str(target)
+    project.repos = repos
+    await session.commit()
 
 
 async def _import_zip_payload(
@@ -1009,7 +1057,7 @@ async def _import_zip_payload(
             row.templates = imported_templates
     await session.commit()
 
-    # 备份里选带的关联本地文件夹：还原成笔记页云端文件夹（Markdown / Excalidraw / 引用图片）
+    # 备份里选带的关联本地文件夹：项目目录还原到数据目录并关联回项目；笔记目录与旧备份还原为笔记页云端文件夹
     if "local_folders.json" in archive.namelist():
         try:
             local_records = json.loads(archive.read("local_folders.json"))
@@ -1020,15 +1068,24 @@ async def _import_zip_payload(
                 if not isinstance(record, dict):
                     continue
                 entry_path = str(record.get("file") or "")
-                display_name = str(record.get("name") or "本地文件夹")
                 if not entry_path or entry_path not in archive.namelist():
                     continue
+                payload = archive.read(entry_path)
+                if record.get("kind") == "project":
+                    try:
+                        await _restore_project_folder(
+                            session, storage, owner, record, payload, project_map
+                        )
+                    except Exception:  # noqa: BLE001 - 单个文件夹损坏不阻塞主备份恢复
+                        logger.exception("恢复项目本地文件夹失败：%s", record.get("name"))
+                    continue
+                display_name = str(record.get("name") or "本地文件夹")
                 try:
                     await notebook_transfer.import_file(
                         session,
                         owner,
                         f"{display_name}.zip",
-                        archive.read(entry_path),
+                        payload,
                         storage=storage,
                         store=target,
                     )

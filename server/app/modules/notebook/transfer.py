@@ -12,7 +12,6 @@ import binascii
 import io
 import json
 import mimetypes
-import os
 import posixpath
 import re
 import zipfile
@@ -764,25 +763,7 @@ async def import_file(
     raise ApiError.bad_request("只支持导入 .md、.excalidraw 或 .zip 文件")
 
 
-# 备份附带本地文件夹：服务端项目的 localPath 目录与浏览器上传的笔记关联目录
-SKIP_LOCAL_DIRS = {
-    ".git",
-    ".obsidian",
-    "node_modules",
-    "__pycache__",
-    ".venv",
-    "venv",
-    "dist",
-    "build",
-    "target",
-    ".next",
-    ".nuxt",
-}
-MAX_LOCAL_FILES = 400
-MAX_LOCAL_SCAN_FILES = 5000
-MAX_LOCAL_TOTAL_BYTES = 80 * 1024 * 1024
-
-
+# 笔记页本地文件夹（浏览器上传）的打包：只留 Markdown / Excalidraw 与引用图片
 def _md_relative_image_paths(md_path: str, content: str) -> set[str]:
     raw_targets: set[str] = set()
     for match in MD_IMAGE_RE.finditer(content):
@@ -867,92 +848,3 @@ def pack_uploaded_local_folder(
             continue
         files[path] = data
     return pack_local_folder(root_name, None, files)
-
-
-def collect_directory_files(root: Path) -> tuple[dict[str, bytes], int]:
-    """读取本机目录里可进笔记的 Markdown / Excalidraw 与引用图片，返回 (文件表, 跳过数)。"""
-    if not root.is_dir():
-        return {}, 1
-    files: dict[str, bytes] = {}
-    skipped = 0
-    visited = 0
-    total_bytes = 0
-    root_resolved = root.resolve()
-    image_candidates: dict[str, int] = {}
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(
-            name
-            for name in dirnames
-            if not name.startswith(".") and name not in SKIP_LOCAL_DIRS
-        )
-        for filename in sorted(filenames):
-            if filename.startswith("."):
-                continue
-            visited += 1
-            if visited > MAX_LOCAL_SCAN_FILES:
-                skipped += 1
-                continue
-            full = Path(dirpath) / filename
-            try:
-                if full.is_symlink() or not full.is_file():
-                    continue
-                stat = full.stat()
-                if not full.resolve().is_relative_to(root_resolved):
-                    continue
-                relative = full.relative_to(root).as_posix()
-            except (OSError, ValueError):
-                skipped += 1
-                continue
-            lower = filename.lower()
-            is_md = lower.endswith((".md", ".markdown"))
-            is_diagram = lower.endswith(".excalidraw")
-            is_image = _is_image(filename)
-            if not (is_md or is_diagram or is_image):
-                continue
-            if stat.st_size > MAX_ATTACHMENT_BYTES:
-                skipped += 1
-                continue
-            if is_image:
-                if len(image_candidates) < MAX_LOCAL_FILES * 4:
-                    image_candidates[relative] = stat.st_size
-                continue
-            if (
-                len(files) >= MAX_LOCAL_FILES
-                or total_bytes + stat.st_size > MAX_LOCAL_TOTAL_BYTES
-            ):
-                skipped += 1
-                continue
-            try:
-                data = full.read_bytes()
-            except OSError:
-                skipped += 1
-                continue
-            files[relative] = data
-            total_bytes += len(data)
-
-    referenced: set[str] = set()
-    for path, data in files.items():
-        if path.lower().endswith((".md", ".markdown")):
-            referenced |= _md_relative_image_paths(
-                path, data.decode("utf-8-sig", errors="replace")
-            )
-    for image_path in sorted(referenced):
-        if image_path in files:
-            continue
-        size = image_candidates.get(image_path)
-        if size is None:
-            continue
-        if (
-            len(files) >= MAX_LOCAL_FILES
-            or total_bytes + size > MAX_LOCAL_TOTAL_BYTES
-        ):
-            skipped += 1
-            continue
-        try:
-            data = (root / image_path).read_bytes()
-        except OSError:
-            skipped += 1
-            continue
-        files[image_path] = data
-        total_bytes += len(data)
-    return files, skipped

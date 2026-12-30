@@ -582,8 +582,8 @@ GET /api/v1/changes?since=0&limit=200
 ## 备份 `/backup`
 
 - `GET /backup` → zip（`manifest.json` + `data.ndjson` + `attachments/`）；默认不包含任何关联的本地文件夹
-- `POST /backup/export` → 导出含关联本地文件夹的备份 ZIP。multipart 字段：`includeProjectFolders=true|false`（默认 `true`，读取项目 `repos[].localPath` 指向的可读目录，文件夹名用项目标题；同项目多仓库时再嵌套仓库名）、可选 `notebookFolder` 与多个 `localFiles`（filename 为相对路径，来自笔记页关联的本地文件夹，文件夹名用 `notebookFolder`）。只打包 Markdown / `.excalidraw` 与 Markdown 引用的图片，忽略隐藏目录与其他文件；ZIP 额外含 `local_folders.json` 与 `local_folders/<n>.zip`，响应头 `X-Local-Folders` / `X-Local-Folders-Skipped`
-- `POST /backup?replace=true` → multipart `file`，返回各类计数（待办、项目、命令、文档、图、Skill、AGENTS、Git 历史、架构页）；`replace=true` 先清空当前用户数据。若 ZIP 含 `local_folders.json`，其中的本地文件夹会按原目录树导入为笔记页云端文件夹（study 用途，Markdown 引用图片转附件），不写入本机磁盘
+- `POST /backup/export` → 导出含关联本地文件夹的备份 ZIP。multipart 字段：`includeProjectFolders=true|false`（默认 `true`，读取项目 `repos[].localPath` 指向的可读目录，完整打包项目文件，最多 5000 个文件、单文件 64MB、总计 400MB，跳过 `.git` / `node_modules` / `__pycache__` / `dist` / `build` 等版本库、依赖与构建目录；同项目多仓库时 `local_folders.json` 记录 `repoId` 并分别打包）、可选 `notebookFolder` 与多个 `localFiles`（filename 为相对路径，来自笔记页关联的本地文件夹，只打包 Markdown / `.excalidraw` 与 Markdown 引用的图片）。ZIP 额外含 `local_folders.json` 与 `local_folders/<n>.zip`（记录 `kind=project|notebook`），响应头 `X-Local-Folders` / `X-Local-Folders-Skipped`
+- `POST /backup?replace=true` → multipart `file`，返回各类计数（待办、项目、命令、文档、图、Skill、AGENTS、Git 历史、架构页）；`replace=true` 先清空当前用户数据。若 ZIP 含 `local_folders.json`：`kind=project` 的目录解压到数据目录 `imported-repos/<owner>/<项目标题>-<项目短 id>/<仓库名>/`，并写回对应项目仓库的 `repos[].localPath`；`kind=notebook` 或旧备份（无 `kind`）按原目录树导入为笔记页云端文件夹（study 用途，Markdown 引用图片转附件），不写入本机磁盘
 - `GET /backup/snapshots` → 服务器端备份列表（name、filename、kind、size、counts、createdAt，倒序）
 - `POST /backup/snapshots` → 立即创建一份 `MANUAL` 备份（ZIP 存 `data/backups/<name>.zip`）
 - `GET /backup/snapshots/{name}/download` → 下载备份 ZIP

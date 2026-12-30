@@ -317,7 +317,7 @@ onMounted(() => {
         <span>
           <strong class="font-medium text-[#18181b] dark:text-[#ededed]">同时导出关联的本地文件夹</strong>（默认不导出）
           <span class="block">
-            勾选后额外打包：项目里配置的本地文件夹（存为以项目名命名的文件夹）和笔记页关联的本地文件夹（存为以文件夹名命名的文件夹）。只包含 Markdown、Excalidraw 及 Markdown 引用的图片；导入备份后还原为笔记页云端文件夹，不写入本机磁盘。
+            勾选后额外打包：项目里配置的本地文件夹（完整导出项目代码与资源文件，跳过 .git、node_modules、__pycache__、dist/build 等版本库、依赖与构建目录）和笔记页关联的本地文件夹（Markdown、Excalidraw 及 Markdown 引用的图片）。导入备份后，项目本地文件夹解压到服务端数据目录 imported-repos/ 并把项目仓库的本机路径改到该目录，笔记本地文件夹还原为笔记页云端文件夹。
           </span>
         </span>
       </label>

@@ -9,6 +9,7 @@ from app.core.deps import current_owner, get_attachment_store, get_storage, requ
 from app.core.errors import ApiError
 from app.core.object_store import AttachmentStore
 from app.core.storage import Storage
+from app.modules.backup import local_folders
 from app.modules.backup import service as backup
 from app.modules.backup.schemas import BackupCounts, BackupSnapshotView
 from app.modules.notebook import transfer as notebook_transfer
@@ -45,7 +46,7 @@ async def import_backup(
     storage: Storage = Depends(get_storage),
     store: AttachmentStore = Depends(get_attachment_store),
 ) -> BackupCounts:
-    """multipart 字段 `file`（最大 512MB）；`replace=true` 时先自动创建一份 `PRE_RESTORE` 快照，再清空当前用户数据并导入。若 ZIP 含 `local_folders.json`，其中的本地文件夹会还原为笔记页云端文件夹；返回各类数据导入计数。"""
+    """multipart 字段 `file`（最大 512MB）；`replace=true` 时先自动创建一份 `PRE_RESTORE` 快照，再清空当前用户数据并导入。若 ZIP 含 `local_folders.json`，项目本地文件夹会解压到数据目录 `imported-repos/` 并关联回项目仓库 `localPath`，笔记本地文件夹还原为笔记页云端文件夹；返回各类数据导入计数。"""
     payload = await file.read(MAX_BACKUP_BYTES + 1)
     if len(payload) > MAX_BACKUP_BYTES:
         raise ApiError(413, "PAYLOAD_TOO_LARGE", "请求体过大")
@@ -142,7 +143,7 @@ async def export_backup_with_local_folders(
     storage: Storage = Depends(get_storage),
     store: AttachmentStore = Depends(get_attachment_store),
 ) -> Response:
-    """multipart 导出：`includeProjectFolders`（默认 `true`）读取项目仓库 `localPath` 打包 Markdown / Excalidraw 与引用图片；`notebookFolder` 与多个 `localFiles` 打包笔记页关联的本地文件夹。只保留支持的文本类文件并忽略隐藏目录；响应头 `X-Local-Folders` / `X-Local-Folders-Skipped` 报告打包与跳过数量。"""
+    """multipart 导出：`includeProjectFolders`（默认 `true`）读取项目仓库 `localPath` 完整打包项目文件（跳过 `.git`、依赖与构建产物目录）；`notebookFolder` 与多个 `localFiles` 打包笔记页关联的本地文件夹（只保留笔记、图与引用图片）。响应头 `X-Local-Folders` / `X-Local-Folders-Skipped` 报告打包与跳过数量。"""
     archives: list[dict] = []
     skipped = 0
     if include_project_folders:
@@ -168,7 +169,7 @@ async def export_backup_with_local_folders(
                     skipped += 1
                     continue
                 try:
-                    files, dir_skipped = notebook_transfer.collect_directory_files(root)
+                    files, dir_skipped = local_folders.collect_project_files(root)
                 except OSError:
                     skipped += 1
                     continue
@@ -178,12 +179,21 @@ async def export_backup_with_local_folders(
                 subfolder = None
                 if len(repos) > 1:
                     subfolder = str(repo.get("name") or "").strip() or root.name
-                packed = notebook_transfer.pack_local_folder(project_title, subfolder, files)
+                packed = local_folders.pack_project_folder(files)
                 if packed is None:
                     skipped += 1
                     continue
                 label = f"{project_title} / {subfolder}" if subfolder else project_title
-                archives.append({"name": label, "data": packed})
+                archives.append(
+                    {
+                        "kind": "project",
+                        "name": label,
+                        "data": packed,
+                        "project": project.name,
+                        "projectTitle": project_title,
+                        "repoId": str(repo.get("id") or "").strip(),
+                    }
+                )
     uploaded_items: list[tuple[str, bytes]] = []
     for upload in local_files or []:
         data = await upload.read(notebook_transfer.MAX_ATTACHMENT_BYTES + 1)
@@ -194,7 +204,11 @@ async def export_backup_with_local_folders(
         )
         if packed is not None:
             archives.append(
-                {"name": (notebook_folder or "").strip() or "本地文件夹", "data": packed}
+                {
+                    "kind": "notebook",
+                    "name": (notebook_folder or "").strip() or "本地文件夹",
+                    "data": packed,
+                }
             )
         else:
             skipped += 1
