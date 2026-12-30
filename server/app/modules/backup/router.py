@@ -143,7 +143,7 @@ async def export_backup_with_local_folders(
     storage: Storage = Depends(get_storage),
     store: AttachmentStore = Depends(get_attachment_store),
 ) -> Response:
-    """multipart 导出：`includeProjectFolders`（默认 `true`）读取项目仓库 `localPath` 完整打包项目文件（跳过 `.git`、依赖与构建产物目录）；`notebookFolder` 与多个 `localFiles` 打包笔记页关联的本地文件夹（只保留笔记、图与引用图片）。响应头 `X-Local-Folders` / `X-Local-Folders-Skipped` 报告打包与跳过数量。"""
+    """multipart 导出：`includeProjectFolders`（默认 `true`）读取项目仓库 `localPath` 完整打包项目文件（含 `.git`，只跳过依赖与构建产物目录）；`notebookFolder` 与多个 `localFiles` 打包笔记页关联的本地文件夹（只保留笔记、图与引用图片）。响应头 `X-Local-Folders` / `X-Local-Folders-Skipped` 报告打包与跳过数量。"""
     archives: list[dict] = []
     skipped = 0
     if include_project_folders:

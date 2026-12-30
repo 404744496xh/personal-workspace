@@ -7,7 +7,6 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 SKIP_LOCAL_DIRS = {
-    ".git",
     ".hg",
     ".svn",
     "node_modules",
@@ -20,9 +19,9 @@ SKIP_LOCAL_DIRS = {
     ".next",
     ".nuxt",
 }
-MAX_PROJECT_FILES = 5000
-MAX_PROJECT_SCAN_FILES = 20000
-MAX_PROJECT_FILE_BYTES = 64 * 1024 * 1024
+MAX_PROJECT_FILES = 20000
+MAX_PROJECT_SCAN_FILES = 50000
+MAX_PROJECT_FILE_BYTES = 400 * 1024 * 1024
 MAX_PROJECT_TOTAL_BYTES = 400 * 1024 * 1024
 
 
@@ -42,7 +41,7 @@ def _relative_path(raw: str) -> str | None:
 
 
 def collect_project_files(root: Path) -> tuple[dict[str, bytes], int]:
-    """读取项目目录里的所有普通文件；只跳过版本库、依赖与构建产物目录。"""
+    """读取项目目录里的所有普通文件（含 .git）；只跳过依赖与构建产物目录。"""
     if not root.is_dir():
         return {}, 1
     files: dict[str, bytes] = {}

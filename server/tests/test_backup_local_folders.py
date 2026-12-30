@@ -32,6 +32,10 @@ def _write_project_folder(root):
     hidden = root / ".hidden"
     hidden.mkdir()
     (hidden / "secret.md").write_text("# secret", encoding="utf-8")
+    git = root / ".git"
+    git.mkdir()
+    (git / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (git / "config").write_text("[core]\n\trepositoryformatversion = 0\n", encoding="utf-8")
     node_modules = root / "node_modules" / "pkg"
     node_modules.mkdir(parents=True)
     (node_modules / "README.md").write_text("# 依赖", encoding="utf-8")
@@ -107,6 +111,8 @@ async def test_project_local_folder_export_and_restore_to_data_dir(client, tmp_p
         assert "app.py" in inner_names
         assert "package.json" in inner_names
         assert ".hidden/secret.md" in inner_names
+        assert ".git/HEAD" in inner_names
+        assert ".git/config" in inner_names
         assert not any("node_modules" in name for name in inner_names)
 
     imported = await client.post(
@@ -135,6 +141,8 @@ async def test_project_local_folder_export_and_restore_to_data_dir(client, tmp_p
     assert (restored / ".hidden" / "secret.md").read_text(encoding="utf-8") == "# secret"
     assert (restored / "课程" / "说明.txt").read_text(encoding="utf-8") == "普通文本"
     assert (restored / "课程" / "images" / "示意图.png").read_bytes() == PNG_BYTES
+    assert (restored / ".git" / "HEAD").read_text(encoding="utf-8") == "ref: refs/heads/main\n"
+    assert "[core]" in (restored / ".git" / "config").read_text(encoding="utf-8")
     assert not (restored / "node_modules").exists()
 
 
